@@ -1,0 +1,183 @@
+"""
+Main entry point for KUKA motion control system.
+Runs trajectory execution with safety monitoring.
+"""
+
+import argparse
+import sys
+import time
+import numpy as np
+from pathlib import Path
+
+# Add project root to path
+sys.path.append(str(Path(__file__).parent))
+
+import config
+from core.trajectory import Trajectory, TrajectoryGenerator
+from core.controller import ControlLoop
+from interface.kuka_interface import KUKAInterface, MockKUKAInterface
+from utils.logger import DataLogger, RealTimePlotter
+
+
+def create_trajectory(trajectory_type: str, **kwargs) -> Trajectory:
+    """Create trajectory based on type and parameters."""
+    
+    if trajectory_type == "line":
+        start_pos = kwargs.get('start_pos', [0.0, 0.0, 0.0])
+        end_pos = kwargs.get('end_pos', [0.2, 0.0, 0.0])
+        duration = kwargs.get('duration', 5.0)
+        return TrajectoryGenerator.line_trajectory(start_pos, end_pos, duration)
+    
+    elif trajectory_type == "circle":
+        center = kwargs.get('center', [0.0, 0.0, 0.3])
+        radius = kwargs.get('radius', 0.1)
+        duration = kwargs.get('duration', 10.0)
+        return TrajectoryGenerator.circle_trajectory(center, radius, duration)
+    
+    elif trajectory_type == "square":
+        center = kwargs.get('center', [0.0, 0.0, 0.3])
+        side_length = kwargs.get('side_length', 0.2)
+        duration = kwargs.get('duration', 15.0)
+        return TrajectoryGenerator.square_trajectory(center, side_length, duration)
+    
+    else:
+        raise ValueError(f"Unknown trajectory type: {trajectory_type}")
+
+
+def main():
+    """Main function."""
+    parser = argparse.ArgumentParser(description="KUKA Motion Control System")
+    parser.add_argument("--trajectory", "-t", default="circle", 
+                       choices=["line", "circle", "square"],
+                       help="Trajectory type to execute")
+    parser.add_argument("--mock", "-m", action="store_true",
+                       help="Use mock KUKA interface for testing")
+    parser.add_argument("--duration", "-d", type=float, default=None,
+                       help="Override trajectory duration")
+    parser.add_argument("--radius", "-r", type=float, default=0.1,
+                       help="Circle radius (for circle trajectory)")
+    parser.add_argument("--side-length", "-s", type=float, default=0.2,
+                       help="Square side length (for square trajectory)")
+    parser.add_argument("--start-pos", nargs=3, type=float, 
+                       default=[0.0, 0.0, 0.0],
+                       help="Start position [x y z] (for line trajectory)")
+    parser.add_argument("--end-pos", nargs=3, type=float,
+                       default=[0.2, 0.0, 0.0],
+                       help="End position [x y z] (for line trajectory)")
+    parser.add_argument("--center", nargs=3, type=float,
+                       default=[0.0, 0.0, 0.3],
+                       help="Center position [x y z] (for circle/square)")
+    parser.add_argument("--no-logging", action="store_true",
+                       help="Disable data logging")
+    parser.add_argument("--no-plotting", action="store_true",
+                       help="Disable real-time plotting")
+    parser.add_argument("--test-connection", action="store_true",
+                       help="Test KUKA connection only")
+    
+    args = parser.parse_args()
+    
+    print("🤖 KUKA Motion Control System")
+    print("=" * 40)
+    
+    # Create KUKA interface
+    if args.mock:
+        print("🧪 Using MOCK KUKA interface")
+        kuka_interface = MockKUKAInterface()
+    else:
+        print("🔌 Using REAL KUKA interface")
+        kuka_interface = KUKAInterface()
+    
+    # Test connection if requested
+    if args.test_connection:
+        print("🔍 Testing KUKA connection...")
+        if kuka_interface.test_connection():
+            print("✅ Connection test successful!")
+        else:
+            print("❌ Connection test failed!")
+        return
+    
+    # Create trajectory
+    print(f"📐 Creating {args.trajectory} trajectory...")
+    
+    trajectory_kwargs = {
+        'center': args.center,
+        'radius': args.radius,
+        'side_length': args.side_length,
+        'start_pos': args.start_pos,
+        'end_pos': args.end_pos,
+        'duration': args.duration or (5.0 if args.trajectory == "line" else 10.0)
+    }
+    
+    trajectory = create_trajectory(args.trajectory, **trajectory_kwargs)
+    print(f"✅ Trajectory created: {args.trajectory}, duration: {trajectory.duration:.1f}s")
+    
+    # Initialize logging and plotting
+    logger = None
+    plotter = None
+    
+    if not args.no_logging and config.LOG_ENABLED:
+        logger = DataLogger()
+        logger.start_logging(args.trajectory)
+    
+    if not args.no_plotting:
+        plotter = RealTimePlotter()
+        plotter.setup_plot()
+    
+    # Create control loop
+    control_loop = ControlLoop(trajectory, kuka_interface)
+    
+    try:
+        # Connect to KUKA
+        if not kuka_interface.connect():
+            print("❌ Failed to connect to KUKA")
+            return
+        
+        print("🚀 Starting trajectory execution...")
+        print("Press Ctrl+C to stop")
+        
+        # Run control loop
+        control_loop.start()
+        
+        while control_loop.step():
+            # Get current state for logging/plotting
+            current_time = time.time() - control_loop.start_time
+            desired_state = trajectory.get_full_state(current_time)
+            actual_feedback = kuka_interface.get_feedback()
+            
+            if logger and actual_feedback:
+                # Log data (we'll need to get the command from controller)
+                # For now, just log the state
+                pass
+            
+            if plotter and actual_feedback:
+                plotter.update_plot(
+                    desired_state['position'],
+                    actual_feedback['position']
+                )
+            
+            time.sleep(config.DT)
+        
+        print("✅ Trajectory execution completed")
+        
+    except KeyboardInterrupt:
+        print("\n⚠️  Emergency stop requested!")
+        kuka_interface.send_command(np.zeros(6))
+    
+    except Exception as e:
+        print(f"❌ Error during execution: {e}")
+        kuka_interface.send_command(np.zeros(6))
+    
+    finally:
+        # Cleanup
+        if logger:
+            logger.stop_logging()
+        
+        if plotter:
+            plotter.close_plot()
+        
+        kuka_interface.disconnect()
+        print("🔌 Disconnected from KUKA")
+
+
+if __name__ == "__main__":
+    main() 

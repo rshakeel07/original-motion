@@ -1,0 +1,183 @@
+"""
+Closed-loop controller for KUKA motion control.
+Handles trajectory tracking with safety limits and bounds checking.
+"""
+
+import numpy as np
+import time
+from typing import Optional, Dict, Any
+import config
+from core.trajectory import Trajectory
+
+
+class SafetyLimiter:
+    """Safety layer for velocity and acceleration limiting."""
+    
+    def __init__(self):
+        self.last_velocity = np.zeros(3)
+        self.last_time = time.time()
+    
+    def limit_velocity(self, velocity: np.ndarray) -> np.ndarray:
+        """Apply velocity limits."""
+        return np.clip(velocity, -config.MAX_VELOCITY, config.MAX_VELOCITY)
+    
+    def limit_acceleration(self, velocity: np.ndarray, dt: float) -> np.ndarray:
+        """Apply acceleration limits."""
+        acceleration = (velocity - self.last_velocity) / dt
+        acceleration = np.clip(acceleration, -config.MAX_ACCELERATION, config.MAX_ACCELERATION)
+        velocity_limited = self.last_velocity + acceleration * dt
+        self.last_velocity = velocity_limited
+        return velocity_limited
+    
+    def check_position_bounds(self, position: np.ndarray) -> bool:
+        """Check if position is within safety bounds."""
+        x, y, z = position[0], position[1], position[2]
+        
+        bounds_ok = (
+            config.POSITION_LIMITS['x_min'] <= x <= config.POSITION_LIMITS['x_max'] and
+            config.POSITION_LIMITS['y_min'] <= y <= config.POSITION_LIMITS['y_max'] and
+            config.POSITION_LIMITS['z_min'] <= z <= config.POSITION_LIMITS['z_max']
+        )
+        
+        return bounds_ok
+
+
+class Controller:
+    """
+    Closed-loop controller for trajectory tracking.
+    Computes xdot commands based on position error and safety limits.
+    """
+    
+    def __init__(self):
+        self.safety_limiter = SafetyLimiter()
+        self.last_error = np.zeros(3)
+        self.last_time = time.time()
+    
+    def compute_command(self, desired_state: Dict[str, Any], 
+                       actual_position: np.ndarray, 
+                       dt: float) -> np.ndarray:
+        """
+        Compute xdot command based on desired vs actual position.
+        
+        Args:
+            desired_state: Dictionary with 'position' and 'velocity' keys
+            actual_position: Current position from KUKA feedback
+            dt: Time step
+            
+        Returns:
+            xdot command (6-element array: [vx, vy, vz, ωx, ωy, ωz])
+        """
+        desired_position = desired_state['position']
+        
+        # Check position bounds
+        if not self.safety_limiter.check_position_bounds(actual_position):
+            print(f"⚠️  Position out of bounds: {actual_position}")
+            return np.zeros(6)  # Stop command
+        
+        # Compute position error
+        error = desired_position - actual_position
+        
+        # Proportional control
+        xdot_cmd = config.Kp * error
+        
+        # Optional: Add derivative term
+        if np.any(config.Kd > 0):
+            error_rate = (error - self.last_error) / dt
+            xdot_cmd += config.Kd * error_rate
+            self.last_error = error
+        
+        # Optional: Add feedforward velocity
+        if 'velocity' in desired_state:
+            xdot_cmd += desired_state['velocity']
+        
+        # Apply safety limits
+        xdot_cmd = self.safety_limiter.limit_velocity(xdot_cmd)
+        xdot_cmd = self.safety_limiter.limit_acceleration(xdot_cmd, dt)
+        
+        # Pad with zeros for orientation (focus on xyz for now)
+        xdot_full = np.concatenate([xdot_cmd, np.zeros(3)])
+        
+        return xdot_full
+    
+    def emergency_stop(self) -> np.ndarray:
+        """Return zero velocity command for emergency stop."""
+        return np.zeros(6)
+
+
+class ControlLoop:
+    """
+    Main control loop that coordinates trajectory execution.
+    """
+    
+    def __init__(self, trajectory: Trajectory, kuka_interface):
+        self.trajectory = trajectory
+        self.kuka_interface = kuka_interface
+        self.controller = Controller()
+        self.start_time = None
+        self.is_running = False
+        
+    def start(self):
+        """Start the control loop."""
+        self.start_time = time.time()
+        self.is_running = True
+        print("🚀 Starting control loop...")
+    
+    def stop(self):
+        """Stop the control loop."""
+        self.is_running = False
+        print("🛑 Stopping control loop...")
+    
+    def step(self) -> bool:
+        """
+        Execute one control step.
+        
+        Returns:
+            True if trajectory is still running, False if finished
+        """
+        if not self.is_running:
+            return False
+        
+        current_time = time.time() - self.start_time
+        
+        # Check if trajectory is finished
+        if self.trajectory.is_finished(current_time):
+            print("✅ Trajectory completed")
+            return False
+        
+        # Get desired state from trajectory
+        desired_state = self.trajectory.get_full_state(current_time)
+        
+        # Get actual position from KUKA
+        try:
+            feedback = self.kuka_interface.get_feedback()
+            actual_position = feedback['position'][:3]  # xyz only
+        except Exception as e:
+            print(f"❌ Failed to get KUKA feedback: {e}")
+            return False
+        
+        # Compute control command
+        xdot_cmd = self.controller.compute_command(
+            desired_state, actual_position, config.DT
+        )
+        
+        # Send command to KUKA
+        try:
+            self.kuka_interface.send_command(xdot_cmd)
+        except Exception as e:
+            print(f"❌ Failed to send command to KUKA: {e}")
+            return False
+        
+        return True
+    
+    def run(self):
+        """Run the complete control loop."""
+        self.start()
+        
+        try:
+            while self.step():
+                time.sleep(config.DT)
+        except KeyboardInterrupt:
+            print("\n⚠️  Emergency stop requested!")
+            self.kuka_interface.send_command(np.zeros(6))
+        finally:
+            self.stop() 
