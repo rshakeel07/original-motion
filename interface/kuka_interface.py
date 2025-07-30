@@ -178,7 +178,8 @@ class MockKUKAInterface:
     
     def __init__(self):
         # Start at home position
-        self.current_position = np.array([0.385620398, 9.66733730e-06, 0.528008989, 0.0, 0.0, 0.0])
+        import config
+        self.current_position = np.array([*config.HOME_POSITION, 0.0, 0.0, 0.0])
         self.current_velocity = np.zeros(6)
         self.is_connected = False
         self.start_time = None

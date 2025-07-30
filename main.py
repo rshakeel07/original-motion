@@ -73,7 +73,7 @@ def main():
                        default=config.HOME_POSITION,
                        help="Start position [x y z] (for line trajectory)")
     parser.add_argument("--end-pos", nargs=3, type=float,
-                       default=[0.405620398, 9.66733730e-06, 0.528008989],  # Home + 0.02m in X
+                       default=[config.HOME_POSITION[0] + 0.02, config.HOME_POSITION[1], config.HOME_POSITION[2]],  # Home + 0.02m in X
                        help="End position [x y z] (for line trajectory)")
     parser.add_argument("--center", nargs=3, type=float,
                        default=config.HOME_POSITION,
