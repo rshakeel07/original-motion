@@ -23,11 +23,18 @@ MAX_VELOCITY = np.array([0.01, 0.01, 0.01])      # m/s per axis
 MAX_ACCELERATION = np.array([0.5, 0.5, 0.5])  # m/s² per axis
 
 # === Position Bounds (xyz) ===
+# Robot movement capabilities:
+# Corner 1: [0.45350269, -0.22964954, 0.38634969]
+# Corner 2: [0.23598895, 0.16440107, 0.59528022]
+# Safety margin: 0.02m inward from each boundary
 POSITION_LIMITS = {
-    'x_min': -1, 'x_max': 1,
-    'y_min': -1, 'y_max': 1, 
-    'z_min': -1, 'z_max': 1
+    'x_min': 0.23598895 + 0.02, 'x_max': 0.45350269 - 0.02,  # X bounds with safety margin
+    'y_min': -0.22964954 + 0.02, 'y_max': 0.16440107 - 0.02,  # Y bounds with safety margin
+    'z_min': 0.38634969 + 0.02, 'z_max': 0.59528022 - 0.02    # Z bounds with safety margin
 }
+
+# === Safety Padding ===
+SAFETY_PADDING = 0.03  # 3cm padding from workspace boundaries
 
 # === Communication Settings ===
 FEEDBACK_BYTES = 296  # 37 doubles (matches your existing system)

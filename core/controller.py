@@ -29,17 +29,45 @@ class SafetyLimiter:
         self.last_velocity = velocity_limited
         return velocity_limited
     
-    def check_position_bounds(self, position: np.ndarray) -> bool:
-        """Check if position is within safety bounds."""
+    def check_position_bounds(self, position: np.ndarray) -> tuple[bool, np.ndarray]:
+        """
+        Check if position is within safety bounds with padding.
+        Returns (is_safe, corrected_position).
+        """
         x, y, z = position[0], position[1], position[2]
         
+        # Use padding from config
+        PADDING = config.SAFETY_PADDING
+        
+        # Calculate padded bounds
+        padded_bounds = {
+            'x_min': config.POSITION_LIMITS['x_min'] + PADDING,
+            'x_max': config.POSITION_LIMITS['x_max'] - PADDING,
+            'y_min': config.POSITION_LIMITS['y_min'] + PADDING,
+            'y_max': config.POSITION_LIMITS['y_max'] - PADDING,
+            'z_min': config.POSITION_LIMITS['z_min'] + PADDING,
+            'z_max': config.POSITION_LIMITS['z_max'] - PADDING
+        }
+        
+        # Check if within padded bounds
         bounds_ok = (
-            config.POSITION_LIMITS['x_min'] <= x <= config.POSITION_LIMITS['x_max'] and
-            config.POSITION_LIMITS['y_min'] <= y <= config.POSITION_LIMITS['y_max'] and
-            config.POSITION_LIMITS['z_min'] <= z <= config.POSITION_LIMITS['z_max']
+            padded_bounds['x_min'] <= x <= padded_bounds['x_max'] and
+            padded_bounds['y_min'] <= y <= padded_bounds['y_max'] and
+            padded_bounds['z_min'] <= z <= padded_bounds['z_max']
         )
         
-        return bounds_ok
+        # If out of padded bounds, calculate corrected position
+        corrected_position = position.copy()
+        if not bounds_ok:
+            # Move position back within padded bounds
+            corrected_position[0] = np.clip(x, padded_bounds['x_min'], padded_bounds['x_max'])
+            corrected_position[1] = np.clip(y, padded_bounds['y_min'], padded_bounds['y_max'])
+            corrected_position[2] = np.clip(z, padded_bounds['z_min'], padded_bounds['z_max'])
+            
+            print(f"⚠️  Position near boundary: {position}")
+            print(f"🔄 Correcting to safe position: {corrected_position}")
+        
+        return bounds_ok, corrected_position
 
 
 class Controller:
@@ -69,10 +97,12 @@ class Controller:
         """
         desired_position = desired_state['position']
         
-        # Check position bounds
-        if not self.safety_limiter.check_position_bounds(actual_position):
-            print(f"⚠️  Position out of bounds: {actual_position}")
-            return np.zeros(6)  # Stop command
+        # Check position bounds with padding
+        bounds_ok, corrected_position = self.safety_limiter.check_position_bounds(actual_position)
+        
+        # If position is near boundaries, use corrected position for control
+        if not bounds_ok:
+            actual_position = corrected_position
         
         # Compute position error
         error = desired_position - actual_position
