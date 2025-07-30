@@ -110,18 +110,27 @@ class RealTimePlotter:
         self.desired_line = None
         
     def setup_plot(self):
-        """Initialize the plot."""
+        """Initialize the plot with fixed workspace boundaries."""
         try:
             import matplotlib.pyplot as plt
             from mpl_toolkits.mplot3d import Axes3D
+            import config
             
-            self.fig = plt.figure(figsize=(10, 8))
+            self.fig = plt.figure(figsize=(12, 10))
             self.ax = self.fig.add_subplot(111, projection='3d')
+            
+            # Set fixed axis limits based on workspace boundaries
+            self.ax.set_xlim(config.POSITION_LIMITS['x_min'], config.POSITION_LIMITS['x_max'])
+            self.ax.set_ylim(config.POSITION_LIMITS['y_min'], config.POSITION_LIMITS['y_max'])
+            self.ax.set_zlim(config.POSITION_LIMITS['z_min'], config.POSITION_LIMITS['z_max'])
             
             self.ax.set_xlabel('X (m)')
             self.ax.set_ylabel('Y (m)')
             self.ax.set_zlabel('Z (m)')
-            self.ax.set_title('Trajectory Execution')
+            self.ax.set_title('KUKA Trajectory Execution - Fixed Workspace View')
+            
+            # Add workspace boundary visualization
+            self._plot_workspace_boundaries()
             
             plt.ion()  # Enable interactive mode
             plt.show()
@@ -129,35 +138,90 @@ class RealTimePlotter:
         except ImportError:
             print("⚠️  matplotlib not available for real-time plotting")
     
-    def update_plot(self, desired_pos: np.ndarray, actual_pos: np.ndarray, 
-                   trajectory_points: List[np.ndarray] = None):
-        """Update the plot with new data."""
+    def _plot_workspace_boundaries(self):
+        """Plot workspace boundaries as a wireframe cube."""
         try:
             import matplotlib.pyplot as plt
+            import config
+            
+            # Get workspace boundaries
+            x_min, x_max = config.POSITION_LIMITS['x_min'], config.POSITION_LIMITS['x_max']
+            y_min, y_max = config.POSITION_LIMITS['y_min'], config.POSITION_LIMITS['y_max']
+            z_min, z_max = config.POSITION_LIMITS['z_min'], config.POSITION_LIMITS['z_max']
+            
+            # Create wireframe cube for workspace boundaries
+            from mpl_toolkits.mplot3d.art3d import Poly3DCollection
+            import numpy as np
+            
+            # Define the 8 vertices of the workspace cube
+            vertices = np.array([
+                [x_min, y_min, z_min], [x_max, y_min, z_min],
+                [x_max, y_max, z_min], [x_min, y_max, z_min],
+                [x_min, y_min, z_max], [x_max, y_min, z_max],
+                [x_max, y_max, z_max], [x_min, y_max, z_max]
+            ])
+            
+            # Define the 6 faces of the cube
+            faces = [
+                [vertices[0], vertices[1], vertices[2], vertices[3]],  # Bottom
+                [vertices[4], vertices[5], vertices[6], vertices[7]],  # Top
+                [vertices[0], vertices[1], vertices[5], vertices[4]],  # Front
+                [vertices[2], vertices[3], vertices[7], vertices[6]],  # Back
+                [vertices[0], vertices[3], vertices[7], vertices[4]],  # Left
+                [vertices[1], vertices[2], vertices[6], vertices[5]]   # Right
+            ]
+            
+            # Create wireframe collection
+            poly3d = Poly3DCollection(faces, alpha=0.1, facecolor='gray', edgecolor='red', linewidth=1)
+            self.ax.add_collection3d(poly3d)
+            
+        except Exception as e:
+            print(f"⚠️  Could not plot workspace boundaries: {e}")
+    
+    def update_plot(self, desired_pos: np.ndarray, actual_pos: np.ndarray, 
+                   trajectory_points: List[np.ndarray] = None):
+        """Update the plot with new data while maintaining fixed view."""
+        try:
+            import matplotlib.pyplot as plt
+            import config
             
             if self.ax is None:
                 return
             
-            # Clear previous data
+            # Clear previous data but maintain workspace boundaries
             self.ax.clear()
+            
+            # Reset fixed axis limits
+            self.ax.set_xlim(config.POSITION_LIMITS['x_min'], config.POSITION_LIMITS['x_max'])
+            self.ax.set_ylim(config.POSITION_LIMITS['y_min'], config.POSITION_LIMITS['y_max'])
+            self.ax.set_zlim(config.POSITION_LIMITS['z_min'], config.POSITION_LIMITS['z_max'])
+            
             self.ax.set_xlabel('X (m)')
             self.ax.set_ylabel('Y (m)')
             self.ax.set_zlabel('Z (m)')
-            self.ax.set_title('Trajectory Execution')
+            self.ax.set_title('KUKA Trajectory Execution - Fixed Workspace View')
             
-            # Plot trajectory if provided
+            # Re-plot workspace boundaries
+            self._plot_workspace_boundaries()
+            
+            # Plot planned trajectory if provided
             if trajectory_points:
                 trajectory_array = np.array(trajectory_points)
                 self.ax.plot(trajectory_array[:, 0], trajectory_array[:, 1], 
-                           trajectory_array[:, 2], 'b-', alpha=0.5, label='Planned')
+                           trajectory_array[:, 2], 'b-', alpha=0.7, linewidth=2, label='Planned Path')
             
             # Plot current desired and actual positions
             self.ax.scatter(desired_pos[0], desired_pos[1], desired_pos[2], 
-                          c='green', s=100, label='Desired')
+                          c='green', s=150, marker='o', label='Desired Position')
             self.ax.scatter(actual_pos[0], actual_pos[1], actual_pos[2], 
-                          c='red', s=100, label='Actual')
+                          c='red', s=150, marker='s', label='Actual Position')
             
-            self.ax.legend()
+            # Add legend
+            self.ax.legend(loc='upper right')
+            
+            # Set equal aspect ratio for better visualization
+            self.ax.set_box_aspect([1, 1, 1])
+            
             plt.draw()
             plt.pause(0.01)
             

@@ -33,6 +33,9 @@ POSITION_LIMITS = {
     'z_min': 0.38634969 + 0.02, 'z_max': 0.59528022 - 0.02    # Z bounds with safety margin
 }
 
+# === Home Position ===
+HOME_POSITION = [0.385620398, 9.66733730e-06, 0.528008989]  # [x, y, z] in meters
+
 # === Safety Padding ===
 SAFETY_PADDING = 0.03  # 3cm padding from workspace boundaries
 

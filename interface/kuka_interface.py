@@ -177,8 +177,8 @@ class MockKUKAInterface:
     """
     
     def __init__(self):
-        # Start at a valid position within bounds (±0.1 for all axes)
-        self.current_position = np.array([0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+        # Start at home position
+        self.current_position = np.array([0.385620398, 9.66733730e-06, 0.528008989, 0.0, 0.0, 0.0])
         self.current_velocity = np.zeros(6)
         self.is_connected = False
         self.start_time = None

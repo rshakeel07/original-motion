@@ -29,19 +29,19 @@ def create_trajectory(trajectory_type: str, **kwargs) -> Trajectory:
         return TrajectoryGenerator.line_trajectory(start_pos, end_pos, duration)
     
     elif trajectory_type == "circle":
-        center = kwargs.get('center', [0.31, -5.67e-06, 0.565])  # Home position
+        center = kwargs.get('center', config.HOME_POSITION)  # Home position
         radius = kwargs.get('radius', 0.02)  # Small radius for safety
         duration = kwargs.get('duration', 10.0)
         return TrajectoryGenerator.circle_trajectory(center, radius, duration)
     
     elif trajectory_type == "square":
-        center = kwargs.get('center', [0.31, -5.67e-06, 0.565])  # Home position
+        center = kwargs.get('center', config.HOME_POSITION)  # Home position
         side_length = kwargs.get('side_length', 0.04)  # Small square for safety
         duration = kwargs.get('duration', 15.0)
         return TrajectoryGenerator.square_trajectory(center, side_length, duration)
     
     elif trajectory_type == "infinity":
-        center = kwargs.get('center', [0.31, -5.67e-06, 0.565])  # Home position
+        center = kwargs.get('center', config.HOME_POSITION)  # Home position
         width = kwargs.get('width', 0.06)  # Width of infinity shape
         height = kwargs.get('height', 0.04)  # Height of infinity shape
         duration = kwargs.get('duration', 20.0)
@@ -70,13 +70,13 @@ def main():
     parser.add_argument("--height", "-ht", type=float, default=0.04,
                        help="Infinity shape height (for infinity trajectory)")
     parser.add_argument("--start-pos", nargs=3, type=float, 
-                       default=[0.31, -5.67e-06, 0.565],
+                       default=config.HOME_POSITION,
                        help="Start position [x y z] (for line trajectory)")
     parser.add_argument("--end-pos", nargs=3, type=float,
-                       default=[0.33, -5.67e-06, 0.565],
+                       default=[0.405620398, 9.66733730e-06, 0.528008989],  # Home + 0.02m in X
                        help="End position [x y z] (for line trajectory)")
     parser.add_argument("--center", nargs=3, type=float,
-                       default=[0.31, -5.67e-06, 0.565],
+                       default=config.HOME_POSITION,
                        help="Center position [x y z] (for circle/square/infinity)")
     parser.add_argument("--no-logging", action="store_true",
                        help="Disable data logging")
