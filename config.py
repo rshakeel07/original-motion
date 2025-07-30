@@ -19,7 +19,7 @@ Kp = np.array([1.0, 1.0, 1.0])  # Proportional gains for xyz
 Kd = np.array([0.1, 0.1, 0.1])  # Derivative gains (optional)
 
 # === Safety Limits ===
-MAX_VELOCITY = np.array([0.1, 0.1, 0.1])      # m/s per axis
+MAX_VELOCITY = np.array([0.01, 0.01, 0.01])      # m/s per axis
 MAX_ACCELERATION = np.array([0.5, 0.5, 0.5])  # m/s² per axis
 
 # === Position Bounds (xyz) ===

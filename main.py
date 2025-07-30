@@ -29,16 +29,23 @@ def create_trajectory(trajectory_type: str, **kwargs) -> Trajectory:
         return TrajectoryGenerator.line_trajectory(start_pos, end_pos, duration)
     
     elif trajectory_type == "circle":
-        center = kwargs.get('center', [0.0, 0.0, 0.3])
-        radius = kwargs.get('radius', 0.1)
+        center = kwargs.get('center', [0.31, -5.67e-06, 0.565])  # Home position
+        radius = kwargs.get('radius', 0.02)  # Small radius for safety
         duration = kwargs.get('duration', 10.0)
         return TrajectoryGenerator.circle_trajectory(center, radius, duration)
     
     elif trajectory_type == "square":
-        center = kwargs.get('center', [0.0, 0.0, 0.3])
-        side_length = kwargs.get('side_length', 0.2)
+        center = kwargs.get('center', [0.31, -5.67e-06, 0.565])  # Home position
+        side_length = kwargs.get('side_length', 0.04)  # Small square for safety
         duration = kwargs.get('duration', 15.0)
         return TrajectoryGenerator.square_trajectory(center, side_length, duration)
+    
+    elif trajectory_type == "infinity":
+        center = kwargs.get('center', [0.31, -5.67e-06, 0.565])  # Home position
+        width = kwargs.get('width', 0.06)  # Width of infinity shape
+        height = kwargs.get('height', 0.04)  # Height of infinity shape
+        duration = kwargs.get('duration', 20.0)
+        return TrajectoryGenerator.infinity_trajectory(center, width, height, duration)
     
     else:
         raise ValueError(f"Unknown trajectory type: {trajectory_type}")
@@ -48,25 +55,29 @@ def main():
     """Main function."""
     parser = argparse.ArgumentParser(description="KUKA Motion Control System")
     parser.add_argument("--trajectory", "-t", default="circle", 
-                       choices=["line", "circle", "square"],
+                       choices=["line", "circle", "square", "infinity"],
                        help="Trajectory type to execute")
     parser.add_argument("--mock", "-m", action="store_true",
                        help="Use mock KUKA interface for testing")
     parser.add_argument("--duration", "-d", type=float, default=None,
                        help="Override trajectory duration")
-    parser.add_argument("--radius", "-r", type=float, default=0.1,
+    parser.add_argument("--radius", "-r", type=float, default=0.02,
                        help="Circle radius (for circle trajectory)")
-    parser.add_argument("--side-length", "-s", type=float, default=0.2,
+    parser.add_argument("--side-length", "-s", type=float, default=0.04,
                        help="Square side length (for square trajectory)")
+    parser.add_argument("--width", "-w", type=float, default=0.06,
+                       help="Infinity shape width (for infinity trajectory)")
+    parser.add_argument("--height", "-ht", type=float, default=0.04,
+                       help="Infinity shape height (for infinity trajectory)")
     parser.add_argument("--start-pos", nargs=3, type=float, 
-                       default=[0.0, 0.0, 0.0],
+                       default=[0.31, -5.67e-06, 0.565],
                        help="Start position [x y z] (for line trajectory)")
     parser.add_argument("--end-pos", nargs=3, type=float,
-                       default=[0.2, 0.0, 0.0],
+                       default=[0.33, -5.67e-06, 0.565],
                        help="End position [x y z] (for line trajectory)")
     parser.add_argument("--center", nargs=3, type=float,
-                       default=[0.0, 0.0, 0.3],
-                       help="Center position [x y z] (for circle/square)")
+                       default=[0.31, -5.67e-06, 0.565],
+                       help="Center position [x y z] (for circle/square/infinity)")
     parser.add_argument("--no-logging", action="store_true",
                        help="Disable data logging")
     parser.add_argument("--no-plotting", action="store_true",
@@ -103,9 +114,11 @@ def main():
         'center': args.center,
         'radius': args.radius,
         'side_length': args.side_length,
+        'width': args.width,
+        'height': args.height,
         'start_pos': args.start_pos,
         'end_pos': args.end_pos,
-        'duration': args.duration or (5.0 if args.trajectory == "line" else 10.0)
+        'duration': args.duration or (5.0 if args.trajectory == "line" else (20.0 if args.trajectory == "infinity" else 10.0))
     }
     
     trajectory = create_trajectory(args.trajectory, **trajectory_kwargs)
@@ -168,6 +181,13 @@ def main():
         kuka_interface.send_command(np.zeros(6))
     
     finally:
+        # SAFETY: Always send zero command before cleanup
+        print("🛑 Sending final stop command...")
+        try:
+            kuka_interface.send_command(np.zeros(6))
+        except Exception as e:
+            print(f"⚠️  Warning: Could not send final stop command: {e}")
+        
         # Cleanup
         if logger:
             logger.stop_logging()

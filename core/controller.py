@@ -180,4 +180,10 @@ class ControlLoop:
             print("\n⚠️  Emergency stop requested!")
             self.kuka_interface.send_command(np.zeros(6))
         finally:
+            # SAFETY: Send zero command when control loop stops
+            print("🛑 Control loop stopping - sending zero command...")
+            try:
+                self.kuka_interface.send_command(np.zeros(6))
+            except Exception as e:
+                print(f"⚠️  Warning: Could not send stop command: {e}")
             self.stop() 

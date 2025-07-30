@@ -162,6 +162,11 @@ class KUKAInterface:
             print(f"❌ Connection test failed: {e}")
             return False
         finally:
+            # SAFETY: Send zero command before disconnecting
+            try:
+                self.send_command(np.zeros(6))
+            except Exception as e:
+                print(f"⚠️  Warning: Could not send final stop command: {e}")
             self.disconnect()
 
 

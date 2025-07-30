@@ -140,4 +140,43 @@ class TrajectoryGenerator:
             z = center[2]
             positions.append([x, y, z])
         
-        return Trajectory(times.tolist(), positions) 
+        return Trajectory(times.tolist(), positions)
+    
+    @staticmethod
+    def infinity_trajectory(center: List[float], width: float, height: float,
+                           duration: float, num_points: int = 200) -> Trajectory:
+        """
+        Generate an infinity (∞) shape trajectory.
+        
+        Args:
+            center: Center point of the infinity shape [x, y, z]
+            width: Width of the infinity shape (horizontal size)
+            height: Height of the infinity shape (vertical size)
+            duration: Duration of the trajectory in seconds
+            num_points: Number of points to generate
+        """
+        times = np.linspace(0, duration, num_points)
+        positions = []
+        
+        for t in times:
+            # Parameterize infinity shape using parametric equations
+            # Use t/duration to go from 0 to 2π
+            angle = 2 * np.pi * t / duration
+            
+            # Infinity shape parametric equations
+            # x = a * cos(t) / (1 + sin²(t))
+            # y = a * sin(t) * cos(t) / (1 + sin²(t))
+            # where a controls the size
+            
+            sin_t = np.sin(angle)
+            cos_t = np.cos(angle)
+            denom = 1 + sin_t**2
+            
+            # Scale by width and height
+            x = center[0] + (width/2) * cos_t / denom
+            y = center[1] + (height/2) * sin_t * cos_t / denom
+            z = center[2]
+            
+            positions.append([x, y, z])
+        
+        return Trajectory(times.tolist(), positions)
