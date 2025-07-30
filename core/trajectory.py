@@ -143,6 +143,86 @@ class TrajectoryGenerator:
         return Trajectory(times.tolist(), positions)
     
     @staticmethod
+    def cube_corners_trajectory(duration: float, num_points: int = 200, use_padding: bool = True) -> Trajectory:
+        """
+        Generate a trajectory that visits all 8 corners of the safe workspace cube.
+        Creates straight-line segments between corners for a proper cube shape.
+        
+        Args:
+            duration: Duration of the trajectory in seconds
+            num_points: Number of points to generate
+            use_padding: If True, respect safety padding; if False, use full safe zone
+        """
+        # Get workspace boundaries from config
+        if use_padding:
+            # Use padded bounds (respects safety padding)
+            PADDING = config.SAFETY_PADDING
+            x_min = config.POSITION_LIMITS['x_min'] + PADDING
+            x_max = config.POSITION_LIMITS['x_max'] - PADDING
+            y_min = config.POSITION_LIMITS['y_min'] + PADDING
+            y_max = config.POSITION_LIMITS['y_max'] - PADDING
+            z_min = config.POSITION_LIMITS['z_min'] + PADDING
+            z_max = config.POSITION_LIMITS['z_max'] - PADDING
+        else:
+            # Use full safe zone (ignores padding)
+            x_min, x_max = config.POSITION_LIMITS['x_min'], config.POSITION_LIMITS['x_max']
+            y_min, y_max = config.POSITION_LIMITS['y_min'], config.POSITION_LIMITS['y_max']
+            z_min, z_max = config.POSITION_LIMITS['z_min'], config.POSITION_LIMITS['z_max']
+        
+        # Define the 8 corners of the workspace cube
+        corners = [
+            [x_min, y_min, z_min],  # Bottom-front-left
+            [x_max, y_min, z_min],  # Bottom-front-right
+            [x_max, y_max, z_min],  # Bottom-back-right
+            [x_min, y_max, z_min],  # Bottom-back-left
+            [x_min, y_min, z_max],  # Top-front-left
+            [x_max, y_min, z_max],  # Top-front-right
+            [x_max, y_max, z_max],  # Top-back-right
+            [x_min, y_max, z_max],  # Top-back-left
+        ]
+        
+        # Add home position as start and end point
+        waypoints = [config.HOME_POSITION] + corners + [config.HOME_POSITION]
+        
+        # Create dense trajectory with straight-line segments
+        times = []
+        positions = []
+        
+        num_waypoints = len(waypoints)
+        segment_duration = duration / (num_waypoints - 1)
+        
+        for i in range(num_waypoints - 1):
+            start_pos = waypoints[i]
+            end_pos = waypoints[i + 1]
+            
+            # Create dense points for this segment
+            segment_start_time = i * segment_duration
+            segment_end_time = (i + 1) * segment_duration
+            
+            # Generate many points for smooth straight-line motion
+            segment_points = max(20, num_points // (num_waypoints - 1))  # Ensure minimum points per segment
+            segment_times = np.linspace(segment_start_time, segment_end_time, segment_points)
+            
+            for j, t in enumerate(segment_times):
+                # Linear interpolation for straight lines
+                alpha = j / (segment_points - 1) if segment_points > 1 else 0
+                pos = np.array(start_pos) * (1 - alpha) + np.array(end_pos) * alpha
+                
+                times.append(t)
+                positions.append(pos.tolist())
+        
+        # Ensure times are strictly increasing and unique
+        times = np.array(times)
+        positions = np.array(positions)
+        
+        # Remove any duplicate times (keep first occurrence)
+        unique_indices = np.unique(times, return_index=True)[1]
+        times = times[unique_indices]
+        positions = positions[unique_indices]
+        
+        return Trajectory(times.tolist(), positions.tolist())
+    
+    @staticmethod
     def infinity_trajectory(center: List[float], width: float, height: float,
                            duration: float, num_points: int = 200) -> Trajectory:
         """

@@ -47,6 +47,10 @@ def create_trajectory(trajectory_type: str, **kwargs) -> Trajectory:
         duration = kwargs.get('duration', 20.0)
         return TrajectoryGenerator.infinity_trajectory(center, width, height, duration)
     
+    elif trajectory_type == "cube":
+        duration = kwargs.get('duration', 30.0)  # Longer duration for 10 waypoints
+        return TrajectoryGenerator.cube_corners_trajectory(duration)
+    
     else:
         raise ValueError(f"Unknown trajectory type: {trajectory_type}")
 
@@ -55,7 +59,7 @@ def main():
     """Main function."""
     parser = argparse.ArgumentParser(description="KUKA Motion Control System")
     parser.add_argument("--trajectory", "-t", default="circle", 
-                       choices=["line", "circle", "square", "infinity"],
+                       choices=["line", "circle", "square", "infinity", "cube"],
                        help="Trajectory type to execute")
     parser.add_argument("--mock", "-m", action="store_true",
                        help="Use mock KUKA interface for testing")
@@ -165,7 +169,9 @@ def main():
             if plotter and actual_feedback:
                 plotter.update_plot(
                     desired_state['position'],
-                    actual_feedback['position']
+                    actual_feedback['position'],
+                    desired_state.get('velocity'),
+                    actual_feedback.get('velocity')
                 )
             
             time.sleep(config.DT)

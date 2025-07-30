@@ -122,7 +122,7 @@ class KUKAInterface:
             
             # Extract position and velocity (based on your manual_frame_grab.py format)
             position = np.array(feedback_array[0:6])  # [x, y, z, roll, pitch, yaw]
-            velocity = np.array(feedback_array[25:31])  # X_Dot_Cmds from your format
+            velocity = np.array(feedback_array[6:9])  # Velocity at indices 6, 7, 8 (xyz velocities)
             
             return {
                 'position': position,

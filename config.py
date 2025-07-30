@@ -15,12 +15,12 @@ CONTROL_FREQUENCY = 100  # Hz
 DT = 1.0 / CONTROL_FREQUENCY
 
 # === Controller Gains ===
-Kp = np.array([1.0, 1.0, 1.0])  # Proportional gains for xyz
+Kp = np.array([2.0, 2.0, 2.0])  # Proportional gains for xyz (increased for faster response)
 Kd = np.array([0.1, 0.1, 0.1])  # Derivative gains (optional)
 
 # === Safety Limits ===
-MAX_VELOCITY = np.array([0.01, 0.01, 0.01])      # m/s per axis
-MAX_ACCELERATION = np.array([0.5, 0.5, 0.5])  # m/s² per axis
+MAX_VELOCITY = np.array([0.15, 0.15, 0.15])      # m/s per axis (15 cm/s - realistic for KUKA)
+MAX_ACCELERATION = np.array([1.0, 1.0, 1.0])  # m/s² per axis (increased for faster acceleration)
 
 # === Position Bounds (xyz) ===
 # Robot movement capabilities:

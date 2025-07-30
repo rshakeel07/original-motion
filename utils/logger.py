@@ -179,11 +179,13 @@ class RealTimePlotter:
             print(f"⚠️  Could not plot workspace boundaries: {e}")
     
     def update_plot(self, desired_pos: np.ndarray, actual_pos: np.ndarray, 
+                   desired_vel: np.ndarray = None, actual_vel: np.ndarray = None,
                    trajectory_points: List[np.ndarray] = None):
         """Update the plot with new data while maintaining fixed view."""
         try:
             import matplotlib.pyplot as plt
             import config
+            import numpy as np
             
             if self.ax is None:
                 return
@@ -199,7 +201,15 @@ class RealTimePlotter:
             self.ax.set_xlabel('X (m)')
             self.ax.set_ylabel('Y (m)')
             self.ax.set_zlabel('Z (m)')
-            self.ax.set_title('KUKA Trajectory Execution - Fixed Workspace View')
+            
+            # Create title with velocity information
+            title = 'KUKA Trajectory Execution - Fixed Workspace View'
+            if desired_vel is not None and actual_vel is not None:
+                desired_speed = np.linalg.norm(desired_vel[:3])  # Only xyz components
+                actual_speed = np.linalg.norm(actual_vel[:3])
+                title += f'\nDesired Speed: {desired_speed:.3f} m/s | Actual Speed: {actual_speed:.3f} m/s'
+            
+            self.ax.set_title(title)
             
             # Re-plot workspace boundaries
             self._plot_workspace_boundaries()
@@ -215,6 +225,8 @@ class RealTimePlotter:
                           c='green', s=150, marker='o', label='Desired Position')
             self.ax.scatter(actual_pos[0], actual_pos[1], actual_pos[2], 
                           c='red', s=150, marker='s', label='Actual Position')
+            
+            # Note: Velocity values are shown in the title, no arrows needed
             
             # Add legend
             self.ax.legend(loc='upper right')
