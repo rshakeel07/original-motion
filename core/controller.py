@@ -64,7 +64,17 @@ class SafetyLimiter:
             corrected_position[1] = np.clip(y, padded_bounds['y_min'], padded_bounds['y_max'])
             corrected_position[2] = np.clip(z, padded_bounds['z_min'], padded_bounds['z_max'])
             
-            print(f"⚠️  Position near boundary: {position}")
+            # Calculate distance to boundary for logging
+            min_distance = min([
+                x - config.POSITION_LIMITS['x_min'],
+                config.POSITION_LIMITS['x_max'] - x,
+                y - config.POSITION_LIMITS['y_min'],
+                config.POSITION_LIMITS['y_max'] - y,
+                z - config.POSITION_LIMITS['z_min'],
+                config.POSITION_LIMITS['z_max'] - z
+            ])
+            
+            print(f"⚠️  Position near boundary: {position} (dist={min_distance:.4f}m)")
             print(f"🔄 Correcting to safe position: {corrected_position}")
         
         return bounds_ok, corrected_position
@@ -100,15 +110,20 @@ class Controller:
         # Check position bounds with padding
         bounds_ok, corrected_position = self.safety_limiter.check_position_bounds(actual_position)
         
-        # If position is near boundaries, use corrected position for control
+        # If position is near boundaries, create a safety correction command
+        safety_correction = np.zeros(3)
         if not bounds_ok:
-            actual_position = corrected_position
+            # Calculate correction needed to move robot back to safe zone
+            safety_correction = (corrected_position - actual_position) * config.Kp * 0.5  # Gentler correction
         
-        # Compute position error
+        # Compute position error (always use actual position for error calculation)
         error = desired_position - actual_position
         
         # Proportional control
         xdot_cmd = config.Kp * error
+        
+        # Add safety correction if needed
+        xdot_cmd += safety_correction
         
         # Optional: Add derivative term
         if np.any(config.Kd > 0):

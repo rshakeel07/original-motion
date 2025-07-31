@@ -223,6 +223,97 @@ class TrajectoryGenerator:
         return Trajectory(times.tolist(), positions.tolist())
     
     @staticmethod
+    def dvd_bounce_trajectory(duration: float, speed: float = 0.1, num_points: int = 500) -> Trajectory:
+        """
+        Generate a DVD logo-style bouncing trajectory in 3D space.
+        Bounces off workspace boundaries with random initial direction.
+        
+        Args:
+            duration: Duration of the trajectory in seconds
+            speed: Speed of movement in m/s
+            num_points: Number of points to generate
+        """
+        import random
+        
+        # Get workspace boundaries with safety padding (to avoid runtime conflicts)
+        PADDING = config.SAFETY_PADDING
+        x_min = config.POSITION_LIMITS['x_min'] + PADDING
+        x_max = config.POSITION_LIMITS['x_max'] - PADDING
+        y_min = config.POSITION_LIMITS['y_min'] + PADDING
+        y_max = config.POSITION_LIMITS['y_max'] - PADDING
+        z_min = config.POSITION_LIMITS['z_min'] + PADDING
+        z_max = config.POSITION_LIMITS['z_max'] - PADDING
+        
+        # Start from home position
+        current_pos = np.array(config.HOME_POSITION)
+        
+        # Random initial direction (normalized)
+        direction = np.array([
+            random.uniform(-1, 1),
+            random.uniform(-1, 1),
+            random.uniform(-1, 1)
+        ])
+        direction = direction / np.linalg.norm(direction)
+        
+        # Time step
+        dt = duration / num_points
+        
+        times = []
+        positions = []
+        
+        for i in range(num_points):
+            t = i * dt
+            times.append(t)
+            positions.append(current_pos.copy())
+            
+            # Calculate next position
+            next_pos = current_pos + direction * speed * dt
+            
+            # Check for boundary collisions
+            bounced = False
+            
+            # X boundary check
+            if next_pos[0] <= x_min or next_pos[0] >= x_max:
+                direction[0] = -direction[0]  # Reverse X direction
+                bounced = True
+            
+            # Y boundary check
+            if next_pos[1] <= y_min or next_pos[1] >= y_max:
+                direction[1] = -direction[1]  # Reverse Y direction
+                bounced = True
+            
+            # Z boundary check
+            if next_pos[2] <= z_min or next_pos[2] >= z_max:
+                direction[2] = -direction[2]  # Reverse Z direction
+                bounced = True
+            
+            # If bounced, recalculate next position
+            if bounced:
+                next_pos = current_pos + direction * speed * dt
+            
+            # Ensure position stays within bounds
+            next_pos[0] = np.clip(next_pos[0], x_min, x_max)
+            next_pos[1] = np.clip(next_pos[1], y_min, y_max)
+            next_pos[2] = np.clip(next_pos[2], z_min, z_max)
+            
+            current_pos = next_pos
+        
+        # Add return to home at the end
+        home_return_duration = 2.0  # 2 seconds to return home
+        home_return_points = int(home_return_duration / dt)
+        
+        for i in range(home_return_points):
+            t = duration + i * dt
+            times.append(t)
+            
+            # Linear interpolation back to home
+            alpha = i / home_return_points
+            pos = current_pos * (1 - alpha) + np.array(config.HOME_POSITION) * alpha
+            positions.append(pos)
+        
+        return Trajectory(times, positions)
+    
+    @staticmethod
     def infinity_trajectory(center: List[float], width: float, height: float,
                            duration: float, num_points: int = 200) -> Trajectory:
         """

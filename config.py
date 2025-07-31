@@ -19,25 +19,26 @@ Kp = np.array([2.0, 2.0, 2.0])  # Proportional gains for xyz (increased for fast
 Kd = np.array([0.1, 0.1, 0.1])  # Derivative gains (optional)
 
 # === Safety Limits ===
-MAX_VELOCITY = np.array([0.15, 0.15, 0.15])      # m/s per axis (15 cm/s - realistic for KUKA)
+MAX_VELOCITY = np.array([0.05, 0.05, 0.05])      # m/s per axis (15 cm/s - realistic for KUKA)
 MAX_ACCELERATION = np.array([1.0, 1.0, 1.0])  # m/s² per axis (increased for faster acceleration)
 
 # === Position Bounds (xyz) ===
 # Robot movement capabilities:
-# Corner 1: [0.45350269, -0.22964954, 0.38634969]
-# Corner 2: [0.23598895, 0.16440107, 0.59528022]
+# Corner 1: [0.26926939, 0.24323071, 0.50762086]
+# Corner 2: [0.42740668, -0.23930933, 0.36999853]
 # Safety margin: 0.02m inward from each boundary
 POSITION_LIMITS = {
-    'x_min': 0.23598895 + 0.02, 'x_max': 0.45350269 - 0.02,  # X bounds with safety margin
-    'y_min': -0.22964954 + 0.02, 'y_max': 0.16440107 - 0.02,  # Y bounds with safety margin
-    'z_min': 0.38634969 + 0.02, 'z_max': 0.59528022 - 0.02    # Z bounds with safety margin
+    'x_min': 0.26926939 + 0.02, 'x_max': 0.42740668 - 0.02,  # X bounds with safety margin
+    'y_min': -0.23930933 + 0.02, 'y_max': 0.24323071 - 0.02,  # Y bounds with safety margin
+    'z_min': 0.36999853 + 0.02, 'z_max': 0.50762086 - 0.02    # Z bounds with safety margin
 }
 
 # === Home Position ===
-HOME_POSITION = [0.385620398, 9.66733730e-06, 0.528008989]  # [x, y, z] in meters
+# Centered in the new safe workspace
+HOME_POSITION = [0.348338035, 0.00196069, 0.438809695]  # [x, y, z] in meters
 
 # === Safety Padding ===
-SAFETY_PADDING = 0.03  # 3cm padding from workspace boundaries
+SAFETY_PADDING = 0.02  # 2cm padding from workspace boundaries
 
 # === Communication Settings ===
 FEEDBACK_BYTES = 296  # 37 doubles (matches your existing system)

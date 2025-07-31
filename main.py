@@ -51,6 +51,11 @@ def create_trajectory(trajectory_type: str, **kwargs) -> Trajectory:
         duration = kwargs.get('duration', 30.0)  # Longer duration for 10 waypoints
         return TrajectoryGenerator.cube_corners_trajectory(duration)
     
+    elif trajectory_type == "dvd":
+        duration = kwargs.get('duration', 20.0)  # DVD bouncing duration
+        speed = kwargs.get('speed', 0.1)  # Bouncing speed
+        return TrajectoryGenerator.dvd_bounce_trajectory(duration, speed)
+    
     else:
         raise ValueError(f"Unknown trajectory type: {trajectory_type}")
 
@@ -59,7 +64,7 @@ def main():
     """Main function."""
     parser = argparse.ArgumentParser(description="KUKA Motion Control System")
     parser.add_argument("--trajectory", "-t", default="circle", 
-                       choices=["line", "circle", "square", "infinity", "cube"],
+                       choices=["line", "circle", "square", "infinity", "cube", "dvd"],
                        help="Trajectory type to execute")
     parser.add_argument("--mock", "-m", action="store_true",
                        help="Use mock KUKA interface for testing")
@@ -73,6 +78,8 @@ def main():
                        help="Infinity shape width (for infinity trajectory)")
     parser.add_argument("--height", "-ht", type=float, default=0.04,
                        help="Infinity shape height (for infinity trajectory)")
+    parser.add_argument("--speed", type=float, default=0.1,
+                       help="Movement speed in m/s (for DVD trajectory)")
     parser.add_argument("--start-pos", nargs=3, type=float, 
                        default=config.HOME_POSITION,
                        help="Start position [x y z] (for line trajectory)")
@@ -120,9 +127,10 @@ def main():
         'side_length': args.side_length,
         'width': args.width,
         'height': args.height,
+        'speed': args.speed,
         'start_pos': args.start_pos,
         'end_pos': args.end_pos,
-        'duration': args.duration or (5.0 if args.trajectory == "line" else (20.0 if args.trajectory == "infinity" else 10.0))
+        'duration': args.duration or (5.0 if args.trajectory == "line" else (20.0 if args.trajectory == "infinity" else (20.0 if args.trajectory == "dvd" else 10.0)))
     }
     
     trajectory = create_trajectory(args.trajectory, **trajectory_kwargs)

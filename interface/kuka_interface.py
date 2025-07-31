@@ -173,7 +173,7 @@ class KUKAInterface:
 class MockKUKAInterface:
     """
     Mock interface for testing without real KUKA hardware.
-    Simulates position feedback and command acceptance.
+    Simulates position feedback and command acceptance with realistic dynamics.
     """
     
     def __init__(self):
@@ -181,13 +181,21 @@ class MockKUKAInterface:
         import config
         self.current_position = np.array([*config.HOME_POSITION, 0.0, 0.0, 0.0])
         self.current_velocity = np.zeros(6)
+        self.target_velocity = np.zeros(6)  # Target velocity from commands
         self.is_connected = False
         self.start_time = None
+        self.last_update_time = None
+        
+        # Mock robot dynamics parameters
+        self.velocity_response_time = 0.1  # Time constant for velocity response (100ms)
+        self.max_acceleration = 2.0  # m/s² per axis
+        self.position_noise_std = 0.00005  # 0.05mm position noise (reduced from 1mm)
     
     def connect(self) -> bool:
         """Simulate connection."""
         self.is_connected = True
         self.start_time = time.time()
+        self.last_update_time = time.time()
         print("✅ Connected to Mock KUKA")
         return True
     
@@ -198,29 +206,57 @@ class MockKUKAInterface:
     
     def send_command(self, xdot: np.ndarray) -> bool:
         """
-        Simulate command sending and update mock position.
+        Simulate command sending and update mock position with realistic dynamics.
         """
         if not self.is_connected:
             return False
         
-        # Simple integration for mock position update
-        dt = config.DT
-        self.current_velocity = xdot
-        self.current_position[:3] += xdot[:3] * dt  # Update xyz position
+        current_time = time.time()
+        dt = current_time - self.last_update_time
+        self.last_update_time = current_time
+        
+        # Update target velocity from command
+        self.target_velocity = xdot.copy()
+        
+        # Simulate realistic velocity response (first-order system)
+        velocity_error = self.target_velocity - self.current_velocity
+        velocity_rate = velocity_error / self.velocity_response_time
+        
+        # Limit acceleration
+        max_velocity_change = self.max_acceleration * dt
+        velocity_rate = np.clip(velocity_rate, -max_velocity_change, max_velocity_change)
+        
+        # Update velocity
+        self.current_velocity += velocity_rate * dt
+        
+        # Update position using current velocity
+        self.current_position[:3] += self.current_velocity[:3] * dt
+        
+        # Add small position noise for realism
+        import random
+        noise = np.random.normal(0, self.position_noise_std, 3)
+        self.current_position[:3] += noise
         
         return True
     
     def get_feedback(self) -> Optional[Dict[str, Any]]:
         """
-        Return mock feedback data.
+        Return mock feedback data with realistic dynamics.
         """
         if not self.is_connected:
             return None
         
+        # Simulate realistic feedback delay and noise
+        current_time = time.time()
+        
+        # Add small velocity noise
+        velocity_noise = np.random.normal(0, 0.0001, 6)  # 1mm/s velocity noise (reduced from 1cm/s)
+        noisy_velocity = self.current_velocity + velocity_noise
+        
         return {
             'position': self.current_position.copy(),
-            'velocity': self.current_velocity.copy(),
-            'timestamp': time.time()
+            'velocity': noisy_velocity,
+            'timestamp': current_time
         }
     
     def test_connection(self) -> bool:

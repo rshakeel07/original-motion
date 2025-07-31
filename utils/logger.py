@@ -202,12 +202,58 @@ class RealTimePlotter:
             self.ax.set_ylabel('Y (m)')
             self.ax.set_zlabel('Z (m)')
             
-            # Create title with velocity information
+            # Calculate safety information
+            def calculate_safety_info(pos):
+                """Calculate distance to nearest boundary and safety status."""
+                x, y, z = pos[0], pos[1], pos[2]
+                
+                # Distance to each boundary
+                dist_to_x_min = x - config.POSITION_LIMITS['x_min']
+                dist_to_x_max = config.POSITION_LIMITS['x_max'] - x
+                dist_to_y_min = y - config.POSITION_LIMITS['y_min']
+                dist_to_y_max = config.POSITION_LIMITS['y_max'] - y
+                dist_to_z_min = z - config.POSITION_LIMITS['z_min']
+                dist_to_z_max = config.POSITION_LIMITS['z_max'] - z
+                
+                # Find minimum distance to any boundary
+                min_distances = [dist_to_x_min, dist_to_x_max, dist_to_y_min, 
+                               dist_to_y_max, dist_to_z_min, dist_to_z_max]
+                min_distance = min(min_distances)
+                
+                # Check if within safety padding
+                padded_bounds = {
+                    'x_min': config.POSITION_LIMITS['x_min'] + config.SAFETY_PADDING,
+                    'x_max': config.POSITION_LIMITS['x_max'] - config.SAFETY_PADDING,
+                    'y_min': config.POSITION_LIMITS['y_min'] + config.SAFETY_PADDING,
+                    'y_max': config.POSITION_LIMITS['y_max'] - config.SAFETY_PADDING,
+                    'z_min': config.POSITION_LIMITS['z_min'] + config.SAFETY_PADDING,
+                    'z_max': config.POSITION_LIMITS['z_max'] - config.SAFETY_PADDING
+                }
+                
+                within_padding = (
+                    padded_bounds['x_min'] <= x <= padded_bounds['x_max'] and
+                    padded_bounds['y_min'] <= y <= padded_bounds['y_max'] and
+                    padded_bounds['z_min'] <= z <= padded_bounds['z_max']
+                )
+                
+                return min_distance, within_padding
+            
+            # Calculate safety info for both positions
+            desired_min_dist, desired_safe = calculate_safety_info(desired_pos)
+            actual_min_dist, actual_safe = calculate_safety_info(actual_pos)
+            
+            # Create enhanced title with safety information
             title = 'KUKA Trajectory Execution - Fixed Workspace View'
+            
+            # Add velocity information
             if desired_vel is not None and actual_vel is not None:
-                desired_speed = np.linalg.norm(desired_vel[:3])  # Only xyz components
+                desired_speed = np.linalg.norm(desired_vel[:3])
                 actual_speed = np.linalg.norm(actual_vel[:3])
                 title += f'\nDesired Speed: {desired_speed:.3f} m/s | Actual Speed: {actual_speed:.3f} m/s'
+            
+            # Add safety information
+            title += f'\nSafety: Desired dist={desired_min_dist:.3f}m ({("✅" if desired_safe else "⚠️")}) | '
+            title += f'Actual dist={actual_min_dist:.3f}m ({("✅" if actual_safe else "⚠️")})'
             
             self.ax.set_title(title)
             
@@ -220,13 +266,14 @@ class RealTimePlotter:
                 self.ax.plot(trajectory_array[:, 0], trajectory_array[:, 1], 
                            trajectory_array[:, 2], 'b-', alpha=0.7, linewidth=2, label='Planned Path')
             
-            # Plot current desired and actual positions
-            self.ax.scatter(desired_pos[0], desired_pos[1], desired_pos[2], 
-                          c='green', s=150, marker='o', label='Desired Position')
-            self.ax.scatter(actual_pos[0], actual_pos[1], actual_pos[2], 
-                          c='red', s=150, marker='s', label='Actual Position')
+            # Plot current desired and actual positions with safety color coding
+            desired_color = 'green' if desired_safe else 'orange'
+            actual_color = 'red' if actual_safe else 'darkred'
             
-            # Note: Velocity values are shown in the title, no arrows needed
+            self.ax.scatter(desired_pos[0], desired_pos[1], desired_pos[2], 
+                          c=desired_color, s=150, marker='o', label='Desired Position')
+            self.ax.scatter(actual_pos[0], actual_pos[1], actual_pos[2], 
+                          c=actual_color, s=150, marker='s', label='Actual Position')
             
             # Add legend
             self.ax.legend(loc='upper right')
