@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Dict, Any, List
 import numpy as np
 import config
+from utils.orientation import process_kuka_orientation, create_orientation_arrow
 
 
 class DataLogger:
@@ -180,7 +181,8 @@ class RealTimePlotter:
     
     def update_plot(self, desired_pos: np.ndarray, actual_pos: np.ndarray, 
                    desired_vel: np.ndarray = None, actual_vel: np.ndarray = None,
-                   trajectory_points: List[np.ndarray] = None):
+                   trajectory_points: List[np.ndarray] = None,
+                   desired_orientation: np.ndarray = None, actual_orientation: np.ndarray = None):
         """Update the plot with new data while maintaining fixed view."""
         try:
             import matplotlib.pyplot as plt
@@ -274,6 +276,38 @@ class RealTimePlotter:
                           c=desired_color, s=150, marker='o', label='Desired Position')
             self.ax.scatter(actual_pos[0], actual_pos[1], actual_pos[2], 
                           c=actual_color, s=150, marker='s', label='Actual Position')
+            
+            # Draw orientation arrows if orientation data is provided
+            arrow_length = 0.05  # 5cm arrow length
+            
+            # Default neutral orientation if not provided
+            neutral_orientation = np.array([np.pi, 0.0, -np.pi])  # rx=π, ry=0, rz=-π (pointing down)
+            
+            # Draw desired orientation arrow
+            if desired_orientation is not None:
+                desired_processed = process_kuka_orientation(desired_orientation)
+            else:
+                desired_processed = neutral_orientation
+                
+            desired_start, desired_end = create_orientation_arrow(desired_pos, desired_processed, arrow_length)
+            self.ax.quiver(desired_start[0], desired_start[1], desired_start[2],
+                          desired_end[0] - desired_start[0], 
+                          desired_end[1] - desired_start[1], 
+                          desired_end[2] - desired_start[2],
+                          color=desired_color, arrow_length_ratio=0.3, linewidth=2, label='Desired Orientation')
+            
+            # Draw actual orientation arrow
+            if actual_orientation is not None:
+                actual_processed = process_kuka_orientation(actual_orientation)
+            else:
+                actual_processed = neutral_orientation
+                
+            actual_start, actual_end = create_orientation_arrow(actual_pos, actual_processed, arrow_length)
+            self.ax.quiver(actual_start[0], actual_start[1], actual_start[2],
+                          actual_end[0] - actual_start[0], 
+                          actual_end[1] - actual_start[1], 
+                          actual_end[2] - actual_start[2],
+                          color=actual_color, arrow_length_ratio=0.3, linewidth=2, label='Actual Orientation')
             
             # Add legend
             self.ax.legend(loc='upper right')

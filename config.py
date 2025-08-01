@@ -22,6 +22,19 @@ Kd = np.array([0.1, 0.1, 0.1])  # Derivative gains (optional)
 MAX_VELOCITY = np.array([0.05, 0.05, 0.05])      # m/s per axis (15 cm/s - realistic for KUKA)
 MAX_ACCELERATION = np.array([1.0, 1.0, 1.0])  # m/s² per axis (increased for faster acceleration)
 
+# === Orientation Limits ===
+# Angular velocity limits (rad/s)
+MAX_ANGULAR_VELOCITY = np.array([0.5, 0.5, 0.5])      # rad/s per axis (≈28.6°/s)
+MAX_ANGULAR_ACCELERATION = np.array([2.0, 2.0, 2.0])  # rad/s² per axis
+
+# Orientation limits from neutral position (±20 degrees = ±0.349 radians)
+NEUTRAL_ORIENTATION = np.array([np.pi, 0.0, -np.pi])  # rx=π, ry=0, rz=-π (pointing down)
+ORIENTATION_LIMITS = {
+    'rx_min': np.pi - 0.349, 'rx_max': np.pi + 0.349,  # ±20° from neutral
+    'ry_min': -0.349, 'ry_max': 0.349,                  # ±20° from neutral
+    'rz_min': -np.pi, 'rz_max': -np.pi                  # Fixed at -π
+}
+
 # === Position Bounds (xyz) ===
 # Robot movement capabilities:
 # Corner 1: [0.26926939, 0.24323071, 0.50762086]

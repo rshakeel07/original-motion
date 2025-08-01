@@ -56,6 +56,18 @@ def create_trajectory(trajectory_type: str, **kwargs) -> Trajectory:
         speed = kwargs.get('speed', 0.1)  # Bouncing speed
         return TrajectoryGenerator.dvd_bounce_trajectory(duration, speed)
     
+    elif trajectory_type == "orientation":
+        duration = kwargs.get('duration', 10.0)  # Orientation test duration
+        return TrajectoryGenerator.orientation_test_trajectory(duration)
+    
+    elif trajectory_type == "ry_test":
+        duration = kwargs.get('duration', 5.0)  # ry test duration
+        return TrajectoryGenerator.ry_test_trajectory(duration)
+    
+    elif trajectory_type == "rx_test":
+        duration = kwargs.get('duration', 5.0)  # rx test duration
+        return TrajectoryGenerator.rx_test_trajectory(duration)
+    
     else:
         raise ValueError(f"Unknown trajectory type: {trajectory_type}")
 
@@ -64,7 +76,7 @@ def main():
     """Main function."""
     parser = argparse.ArgumentParser(description="KUKA Motion Control System")
     parser.add_argument("--trajectory", "-t", default="circle", 
-                       choices=["line", "circle", "square", "infinity", "cube", "dvd"],
+                       choices=["line", "circle", "square", "infinity", "cube", "dvd", "orientation", "ry_test", "rx_test"],
                        help="Trajectory type to execute")
     parser.add_argument("--mock", "-m", action="store_true",
                        help="Use mock KUKA interface for testing")
@@ -121,6 +133,21 @@ def main():
     # Create trajectory
     print(f"📐 Creating {args.trajectory} trajectory...")
     
+    # Set default duration if not provided
+    if args.duration is None:
+        if args.trajectory == "line":
+            default_duration = 5.0
+        elif args.trajectory == "infinity":
+            default_duration = 20.0
+        elif args.trajectory == "dvd":
+            default_duration = 20.0
+        elif args.trajectory == "ry_test":
+            default_duration = 5.0
+        else:
+            default_duration = 10.0
+    else:
+        default_duration = args.duration
+    
     trajectory_kwargs = {
         'center': args.center,
         'radius': args.radius,
@@ -130,7 +157,7 @@ def main():
         'speed': args.speed,
         'start_pos': args.start_pos,
         'end_pos': args.end_pos,
-        'duration': args.duration or (5.0 if args.trajectory == "line" else (20.0 if args.trajectory == "infinity" else (20.0 if args.trajectory == "dvd" else 10.0)))
+        'duration': default_duration
     }
     
     trajectory = create_trajectory(args.trajectory, **trajectory_kwargs)
@@ -175,11 +202,20 @@ def main():
                 pass
             
             if plotter and actual_feedback:
+                # Extract orientation data (if available)
+                desired_orientation = desired_state.get('orientation')
+                
+                # Extract position and orientation from actual feedback
+                actual_position = actual_feedback['position'][:3]  # Only xyz position
+                actual_orientation = actual_feedback['position'][3:6]  # roll, pitch, yaw
+                
                 plotter.update_plot(
                     desired_state['position'],
-                    actual_feedback['position'],
+                    actual_position,
                     desired_state.get('velocity'),
-                    actual_feedback.get('velocity')
+                    actual_feedback.get('velocity'),
+                    desired_orientation=desired_orientation,
+                    actual_orientation=actual_orientation
                 )
             
             time.sleep(config.DT)

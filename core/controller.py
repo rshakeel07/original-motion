@@ -93,7 +93,8 @@ class Controller:
     
     def compute_command(self, desired_state: Dict[str, Any], 
                        actual_position: np.ndarray, 
-                       dt: float) -> np.ndarray:
+                       dt: float,
+                       actual_orientation: np.ndarray = None) -> np.ndarray:
         """
         Compute xdot command based on desired vs actual position.
         
@@ -139,8 +140,32 @@ class Controller:
         xdot_cmd = self.safety_limiter.limit_velocity(xdot_cmd)
         xdot_cmd = self.safety_limiter.limit_acceleration(xdot_cmd, dt)
         
-        # Pad with zeros for orientation (focus on xyz for now)
-        xdot_full = np.concatenate([xdot_cmd, np.zeros(3)])
+        # Handle orientation control if orientation data is available
+        orientation_cmd = np.zeros(3)
+        if actual_orientation is not None and 'orientation' in desired_state:
+            desired_orientation = desired_state['orientation']
+            
+            # Process orientation to handle rx discontinuity
+            from utils.orientation import process_kuka_orientation
+            desired_processed = process_kuka_orientation(desired_orientation)
+            actual_processed = process_kuka_orientation(actual_orientation)
+            
+            # Compute orientation error
+            orientation_error = desired_processed - actual_processed
+            
+            # Proportional control for orientation (separate gains)
+            orientation_kp = np.array([1.0, 1.0, 0.0])  # rx, ry, rz (rz fixed)
+            orientation_cmd = orientation_kp * orientation_error
+            
+            # Add angular velocity feedforward if available
+            if 'angular_velocity' in desired_state:
+                orientation_cmd += desired_state['angular_velocity']
+            
+            # Apply angular velocity limits
+            orientation_cmd = np.clip(orientation_cmd, -config.MAX_ANGULAR_VELOCITY, config.MAX_ANGULAR_VELOCITY)
+        
+        # Combine position and orientation commands
+        xdot_full = np.concatenate([xdot_cmd, orientation_cmd])
         
         return xdot_full
     
@@ -192,17 +217,18 @@ class ControlLoop:
         # Get desired state from trajectory
         desired_state = self.trajectory.get_full_state(current_time)
         
-        # Get actual position from KUKA
+        # Get actual position and orientation from KUKA
         try:
             feedback = self.kuka_interface.get_feedback()
             actual_position = feedback['position'][:3]  # xyz only
+            actual_orientation = feedback['position'][3:6] if len(feedback['position']) >= 6 else None
         except Exception as e:
             print(f"❌ Failed to get KUKA feedback: {e}")
             return False
         
         # Compute control command
         xdot_cmd = self.controller.compute_command(
-            desired_state, actual_position, config.DT
+            desired_state, actual_position, config.DT, actual_orientation
         )
         
         # Send command to KUKA

@@ -9,6 +9,7 @@ import time
 import numpy as np
 from typing import Dict, Any, Optional
 import config
+from utils.orientation import process_kuka_orientation, format_orientation_display
 
 
 class KUKAInterface:
@@ -81,8 +82,13 @@ class KUKAInterface:
             return False
         
         try:
+            # Apply coordinate frame correction for orientation commands
+            # This inverts the angular velocity signs to match KUKA's coordinate frame
+            corrected_xdot = xdot.copy()
+            corrected_xdot[3:6] = -xdot[3:6]  # Invert angular velocities (ωx, ωy, ωz)
+            
             # Convert to little-endian doubles (6 doubles = 48 bytes)
-            data = struct.pack('<6d', *xdot)
+            data = struct.pack('<6d', *corrected_xdot)
             self.socket.sendall(data)
             return True
             
@@ -155,7 +161,15 @@ class KUKAInterface:
             if feedback is None:
                 return False
             
-            print(f"✅ Connection test successful. Current position: {feedback['position'][:3]}")
+            position = feedback['position'][:3]
+            raw_orientation = feedback['position'][3:6]  # roll, pitch, yaw
+            
+            # Process orientation data
+            processed_orientation = process_kuka_orientation(raw_orientation)
+            
+            print(f"✅ Connection test successful.")
+            print(f"   Position (x, y, z): {position}")
+            print(format_orientation_display(raw_orientation, processed_orientation))
             return True
             
         except Exception as e:
@@ -179,7 +193,7 @@ class MockKUKAInterface:
     def __init__(self):
         # Start at home position
         import config
-        self.current_position = np.array([*config.HOME_POSITION, 0.0, 0.0, 0.0])
+        self.current_position = np.array([*config.HOME_POSITION, np.pi, 0.0, -np.pi])  # rx=π, ry=0, rz=-π (pointing down)
         self.current_velocity = np.zeros(6)
         self.target_velocity = np.zeros(6)  # Target velocity from commands
         self.is_connected = False
@@ -232,10 +246,29 @@ class MockKUKAInterface:
         # Update position using current velocity
         self.current_position[:3] += self.current_velocity[:3] * dt
         
+        # Update orientation using angular velocity (indices 3-5)
+        # Apply the same dynamics as position for realistic simulation
+        orientation_velocity_error = self.target_velocity[3:6] - self.current_velocity[3:6]
+        orientation_velocity_rate = orientation_velocity_error / self.velocity_response_time
+        
+        # Limit angular acceleration
+        max_angular_velocity_change = self.max_acceleration * dt
+        orientation_velocity_rate = np.clip(orientation_velocity_rate, -max_angular_velocity_change, max_angular_velocity_change)
+        
+        # Update angular velocity
+        self.current_velocity[3:6] += orientation_velocity_rate * dt
+        
+        # Update orientation using current angular velocity
+        self.current_position[3:6] += self.current_velocity[3:6] * dt
+        
         # Add small position noise for realism
         import random
         noise = np.random.normal(0, self.position_noise_std, 3)
         self.current_position[:3] += noise
+        
+        # Add small orientation noise for realism
+        orientation_noise = np.random.normal(0, 0.001, 3)  # Small orientation noise
+        self.current_position[3:6] += orientation_noise
         
         return True
     
@@ -261,4 +294,28 @@ class MockKUKAInterface:
     
     def test_connection(self) -> bool:
         """Test mock connection."""
-        return self.connect() 
+        if not self.connect():
+            return False
+        
+        try:
+            # Get feedback to show current position and orientation
+            feedback = self.get_feedback()
+            if feedback is None:
+                return False
+            
+            position = feedback['position'][:3]
+            raw_orientation = feedback['position'][3:6]  # roll, pitch, yaw
+            
+            # Process orientation data
+            processed_orientation = process_kuka_orientation(raw_orientation)
+            
+            print(f"✅ Mock connection test successful.")
+            print(f"   Position (x, y, z): {position}")
+            print(format_orientation_display(raw_orientation, processed_orientation))
+            return True
+            
+        except Exception as e:
+            print(f"❌ Mock connection test failed: {e}")
+            return False
+        finally:
+            self.disconnect() 

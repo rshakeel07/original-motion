@@ -351,3 +351,178 @@ class TrajectoryGenerator:
             positions.append([x, y, z])
         
         return Trajectory(times.tolist(), positions)
+    
+    @staticmethod
+    def orientation_test_trajectory(duration: float = 10.0, num_points: int = 100) -> Trajectory:
+        """
+        Generate a trajectory that tests orientation changes while staying at home position.
+        Changes rx first, then ry, then returns to neutral.
+        
+        Args:
+            duration: Duration of the trajectory in seconds
+            num_points: Number of points to generate
+        """
+        import config
+        
+        # Stay at home position throughout
+        home_position = config.HOME_POSITION
+        neutral_orientation = config.NEUTRAL_ORIENTATION
+        
+        # Define orientation waypoints
+        # Phase 1: Neutral → rx+ → rx- → neutral (0-4s)
+        # Phase 2: Neutral → ry+ → ry- → neutral (4-8s)
+        # Phase 3: Return to neutral (8-10s)
+        
+        times = []
+        positions = []
+        orientations = []
+        
+        # Phase 1: rx changes (0-4s)
+        phase1_duration = 4.0
+        phase1_points = int(num_points * 0.4)
+        
+        for i in range(phase1_points):
+            t = i * phase1_duration / phase1_points
+            times.append(t)
+            positions.append(home_position)
+            
+            # rx changes: neutral → +20° → -20° → neutral
+            if t < phase1_duration / 3:
+                # 0 to 1/3: neutral to rx+
+                alpha = t / (phase1_duration / 3)
+                rx = neutral_orientation[0] + alpha * 0.349  # +20°
+                ry = neutral_orientation[1]
+                rz = neutral_orientation[2]
+            elif t < 2 * phase1_duration / 3:
+                # 1/3 to 2/3: rx+ to rx-
+                alpha = (t - phase1_duration / 3) / (phase1_duration / 3)
+                rx = neutral_orientation[0] + 0.349 - alpha * 2 * 0.349  # +20° to -20°
+                ry = neutral_orientation[1]
+                rz = neutral_orientation[2]
+            else:
+                # 2/3 to 1: rx- to neutral
+                alpha = (t - 2 * phase1_duration / 3) / (phase1_duration / 3)
+                rx = neutral_orientation[0] - 0.349 + alpha * 0.349  # -20° to neutral
+                ry = neutral_orientation[1]
+                rz = neutral_orientation[2]
+            
+            orientations.append([rx, ry, rz])
+        
+        # Phase 2: ry changes (4-8s)
+        phase2_duration = 4.0
+        phase2_points = int(num_points * 0.4)
+        
+        for i in range(phase2_points):
+            t = phase1_duration + i * phase2_duration / phase2_points
+            times.append(t)
+            positions.append(home_position)
+            
+            # ry changes: neutral → +20° → -20° → neutral
+            if t < phase1_duration + phase2_duration / 3:
+                # 4 to 4+1/3: neutral to ry+
+                alpha = (t - phase1_duration) / (phase2_duration / 3)
+                rx = neutral_orientation[0]
+                ry = neutral_orientation[1] + alpha * 0.349  # +20°
+                rz = neutral_orientation[2]
+            elif t < phase1_duration + 2 * phase2_duration / 3:
+                # 4+1/3 to 4+2/3: ry+ to ry-
+                alpha = (t - (phase1_duration + phase2_duration / 3)) / (phase2_duration / 3)
+                rx = neutral_orientation[0]
+                ry = neutral_orientation[1] + 0.349 - alpha * 2 * 0.349  # +20° to -20°
+                rz = neutral_orientation[2]
+            else:
+                # 4+2/3 to 5: ry- to neutral
+                alpha = (t - (phase1_duration + 2 * phase2_duration / 3)) / (phase2_duration / 3)
+                rx = neutral_orientation[0]
+                ry = neutral_orientation[1] - 0.349 + alpha * 0.349  # -20° to neutral
+                rz = neutral_orientation[2]
+            
+            orientations.append([rx, ry, rz])
+        
+        # Phase 3: Return to neutral (8-10s)
+        phase3_duration = 2.0
+        phase3_points = int(num_points * 0.2)
+        
+        for i in range(phase3_points):
+            t = phase1_duration + phase2_duration + i * phase3_duration / phase3_points
+            times.append(t)
+            positions.append(home_position)
+            orientations.append(neutral_orientation)  # Stay at neutral
+        
+        return Trajectory(times, positions, orientations)
+    
+    @staticmethod
+    def ry_test_trajectory(duration: float = 5.0, num_points: int = 100) -> Trajectory:
+        """
+        Generate a simple trajectory that only moves ry (pitch) back and forth.
+        Stays at home position, only changes ry from -20° to +20° and back.
+        
+        Args:
+            duration: Duration of the trajectory in seconds
+            num_points: Number of points to generate
+        """
+        import config
+        
+        # Stay at home position throughout
+        home_position = config.HOME_POSITION
+        neutral_orientation = config.NEUTRAL_ORIENTATION
+        
+        times = []
+        positions = []
+        orientations = []
+        
+        for i in range(num_points):
+            t = i * duration / num_points
+            times.append(t)
+            positions.append(home_position)
+            
+            # Simple sine wave for ry: -20° to +20° and back
+            ry_amplitude = 0.349  # ±20 degrees
+            ry_frequency = 2 * np.pi / duration  # One complete cycle
+            ry = neutral_orientation[1] + ry_amplitude * np.sin(ry_frequency * t)
+            
+            # Keep rx and rz at neutral
+            rx = neutral_orientation[0]
+            rz = neutral_orientation[2]
+            
+            orientations.append([rx, ry, rz])
+        
+        return Trajectory(times, positions, orientations)
+    
+    @staticmethod
+    def rx_test_trajectory(duration: float = 5.0, num_points: int = 100) -> Trajectory:
+        """
+        Generate a simple trajectory that only moves rx (roll) back and forth.
+        Stays at home position, only changes rx from -20° to +20° and back.
+        
+        Args:
+            duration: Duration of the trajectory in seconds
+            num_points: Number of points to generate
+        """
+        import config
+        
+        # Stay at home position throughout
+        home_position = config.HOME_POSITION
+        neutral_orientation = config.NEUTRAL_ORIENTATION
+        
+        times = []
+        positions = []
+        orientations = []
+        
+        for i in range(num_points):
+            t = i * duration / num_points
+            times.append(t)
+            positions.append(home_position)
+            
+            # Simple sine wave for rx: -20° to +20° and back
+            rx_amplitude = 0.349  # ±20 degrees
+            rx_frequency = 2 * np.pi / duration  # One complete cycle
+            rx = neutral_orientation[0] + rx_amplitude * np.sin(rx_frequency * t)
+            
+            # Keep ry and rz at neutral
+            ry = neutral_orientation[1]
+            rz = neutral_orientation[2]
+            
+            orientations.append([rx, ry, rz])
+        
+        return Trajectory(times, positions, orientations)
