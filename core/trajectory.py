@@ -526,3 +526,83 @@ class TrajectoryGenerator:
             orientations.append([rx, ry, rz])
         
         return Trajectory(times, positions, orientations)
+    
+    @staticmethod
+    def orientation_circle_trajectory(duration: float = 10.0, num_points: int = 100) -> Trajectory:
+        """
+        Generate a trajectory that changes orientation in a circular pattern.
+        Position stays fixed at home, but orientation traces a circle in rx-ry space.
+        
+        Args:
+            duration: Duration of the trajectory in seconds
+            num_points: Number of points to generate
+        """
+        import config
+        
+        # Stay at home position throughout
+        home_position = config.HOME_POSITION
+        neutral_orientation = config.NEUTRAL_ORIENTATION
+        
+        times = []
+        positions = []
+        orientations = []
+        
+        for i in range(num_points):
+            t = i * duration / num_points
+            times.append(t)
+            positions.append(home_position)
+            
+            # Circular motion in rx-ry space
+            # One complete circle over the duration
+            angle = 2 * np.pi * t / duration
+            
+            # Amplitude for rx and ry (within ±20° limits)
+            rx_amplitude = 0.349  # ±20 degrees
+            ry_amplitude = 0.349  # ±20 degrees
+            
+            # Circular pattern: rx and ry trace a circle
+            rx = neutral_orientation[0] + rx_amplitude * np.cos(angle)
+            ry = neutral_orientation[1] + ry_amplitude * np.sin(angle)
+            rz = neutral_orientation[2]  # Keep rz fixed
+            
+            orientations.append([rx, ry, rz])
+        
+        return Trajectory(times, positions, orientations)
+    
+    @staticmethod
+    def rz_test_trajectory(duration: float = 10.0, num_points: int = 100) -> Trajectory:
+        """
+        Generate a trajectory that only moves rz (yaw) from -π to -π/2 and back.
+        Stays at home position, only changes rz to test Rz control.
+        
+        Args:
+            duration: Duration of the trajectory in seconds
+            num_points: Number of points to generate
+        """
+        import config
+        
+        # Stay at home position throughout
+        home_position = config.HOME_POSITION
+        neutral_orientation = config.NEUTRAL_ORIENTATION
+        
+        times = []
+        positions = []
+        orientations = []
+        
+        for i in range(num_points):
+            t = i * duration / num_points
+            times.append(t)
+            positions.append(home_position)
+            
+            # Simple sine wave for rz: 3π/4 to 5π/4 and back (processed coordinates)
+            rz_amplitude = np.pi/4  # ±45 degrees (from 3π/4 to 5π/4)
+            rz_frequency = 2 * np.pi / duration  # One complete cycle
+            rz = neutral_orientation[2] + rz_amplitude * np.sin(rz_frequency * t)
+            
+            # Keep rx and ry at neutral
+            rx = neutral_orientation[0]
+            ry = neutral_orientation[1]
+            
+            orientations.append([rx, ry, rz])
+        
+        return Trajectory(times, positions, orientations)

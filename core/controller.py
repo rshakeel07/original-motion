@@ -154,7 +154,7 @@ class Controller:
             orientation_error = desired_processed - actual_processed
             
             # Proportional control for orientation (separate gains)
-            orientation_kp = np.array([1.0, 1.0, 0.0])  # rx, ry, rz (rz fixed)
+            orientation_kp = np.array([1.0, 1.0, 1.0])  # rx, ry, rz (rz now controlled)
             orientation_cmd = orientation_kp * orientation_error
             
             # Add angular velocity feedforward if available

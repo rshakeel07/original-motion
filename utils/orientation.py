@@ -28,8 +28,8 @@ def process_kuka_orientation(raw_orientation: np.ndarray) -> np.ndarray:
     # ry is already correct: 0 = pointing down, positive = forward, negative = backward
     ry_processed = ry_raw
     
-    # rz stays at -π by default, no processing needed
-    rz_processed = rz_raw
+    # Process rz: add 2π when negative to handle discontinuity around ±π
+    rz_processed = rz_raw + (2 * np.pi if rz_raw < 0 else 0)
     
     return np.array([rx_processed, ry_processed, rz_processed])
 
@@ -142,6 +142,6 @@ def format_orientation_display(raw_orientation: np.ndarray,
    Raw Orientation (rx, ry, rz): [{rx_raw:8.4f}, {ry_raw:8.4f}, {rz_raw:8.4f}]
    Processed Orientation (rx, ry, rz): [{rx_proc:8.4f}, {ry_proc:8.4f}, {rz_proc:8.4f}]
    End Effector Direction: [{direction[0]:6.3f}, {direction[1]:6.3f}, {direction[2]:6.3f}]
-   Note: rx processed to handle ±π discontinuity (neutral = π)"""
+   Note: rx and rz processed to handle ±π discontinuity (neutral = π)"""
     
     return display 

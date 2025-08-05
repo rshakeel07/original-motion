@@ -68,6 +68,14 @@ def create_trajectory(trajectory_type: str, **kwargs) -> Trajectory:
         duration = kwargs.get('duration', 5.0)  # rx test duration
         return TrajectoryGenerator.rx_test_trajectory(duration)
     
+    elif trajectory_type == "orientation_circle":
+        duration = kwargs.get('duration', 10.0)  # orientation circle duration
+        return TrajectoryGenerator.orientation_circle_trajectory(duration)
+    
+    elif trajectory_type == "rz_test":
+        duration = kwargs.get('duration', 10.0)  # rz test duration
+        return TrajectoryGenerator.rz_test_trajectory(duration)
+    
     else:
         raise ValueError(f"Unknown trajectory type: {trajectory_type}")
 
@@ -76,7 +84,7 @@ def main():
     """Main function."""
     parser = argparse.ArgumentParser(description="KUKA Motion Control System")
     parser.add_argument("--trajectory", "-t", default="circle", 
-                       choices=["line", "circle", "square", "infinity", "cube", "dvd", "orientation", "ry_test", "rx_test"],
+                       choices=["line", "circle", "square", "infinity", "cube", "dvd", "orientation", "ry_test", "rx_test", "orientation_circle", "rz_test"],
                        help="Trajectory type to execute")
     parser.add_argument("--mock", "-m", action="store_true",
                        help="Use mock KUKA interface for testing")
@@ -105,6 +113,12 @@ def main():
                        help="Disable data logging")
     parser.add_argument("--no-plotting", action="store_true",
                        help="Disable real-time plotting")
+    parser.add_argument("--show-velocity", action="store_true",
+                       help="Show velocity tracking chart")
+    parser.add_argument("--show-orientation", action="store_true",
+                       help="Show orientation tracking chart")
+    parser.add_argument("--show-position-only", action="store_true",
+                       help="Show only position plot (no orientation arrows)")
     parser.add_argument("--test-connection", action="store_true",
                        help="Test KUKA connection only")
     
@@ -172,7 +186,11 @@ def main():
         logger.start_logging(args.trajectory)
     
     if not args.no_plotting:
-        plotter = RealTimePlotter()
+        plotter = RealTimePlotter(
+            show_velocity=args.show_velocity,
+            show_orientation=args.show_orientation,
+            show_position_only=args.show_position_only
+        )
         plotter.setup_plot()
     
     # Create control loop
@@ -197,9 +215,14 @@ def main():
             actual_feedback = kuka_interface.get_feedback()
             
             if logger and actual_feedback:
-                # Log data (we'll need to get the command from controller)
-                # For now, just log the state
-                pass
+                # Get the command from the controller for logging
+                command = control_loop.controller.compute_command(
+                    desired_state, 
+                    actual_feedback['position'][:3], 
+                    config.DT, 
+                    actual_feedback['position'][3:6] if len(actual_feedback['position']) >= 6 else None
+                )
+                logger.log_data(desired_state, actual_feedback, command)
             
             if plotter and actual_feedback:
                 # Extract orientation data (if available)
@@ -209,11 +232,22 @@ def main():
                 actual_position = actual_feedback['position'][:3]  # Only xyz position
                 actual_orientation = actual_feedback['position'][3:6]  # roll, pitch, yaw
                 
+                # Combine desired velocities (position + orientation)
+                desired_velocity_xyz = desired_state.get('velocity', np.zeros(3))
+                desired_velocity_orientation = desired_state.get('angular_velocity', np.zeros(3))
+                desired_velocity_full = np.concatenate([desired_velocity_xyz, desired_velocity_orientation])
+                
+                # Combine actual velocities (position + orientation)
+                actual_velocity_xyz = actual_feedback.get('velocity', np.zeros(3))
+                # For orientation velocity, we'll use zeros since KUKA doesn't provide it
+                actual_velocity_orientation = np.zeros(3)
+                actual_velocity_full = np.concatenate([actual_velocity_xyz, actual_velocity_orientation])
+                
                 plotter.update_plot(
                     desired_state['position'],
                     actual_position,
-                    desired_state.get('velocity'),
-                    actual_feedback.get('velocity'),
+                    desired_velocity_full,
+                    actual_velocity_full,
                     desired_orientation=desired_orientation,
                     actual_orientation=actual_orientation
                 )

@@ -85,7 +85,8 @@ class KUKAInterface:
             # Apply coordinate frame correction for orientation commands
             # This inverts the angular velocity signs to match KUKA's coordinate frame
             corrected_xdot = xdot.copy()
-            corrected_xdot[3:6] = -xdot[3:6]  # Invert angular velocities (ωx, ωy, ωz)
+            corrected_xdot[3:5] = -xdot[3:5]  # Invert angular velocities (ωx, ωy)
+            corrected_xdot[5] = xdot[5]  # Keep ωz (Rz) as is - no inversion for actual KUKA
             
             # Convert to little-endian doubles (6 doubles = 48 bytes)
             data = struct.pack('<6d', *corrected_xdot)

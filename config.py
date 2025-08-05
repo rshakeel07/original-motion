@@ -28,11 +28,11 @@ MAX_ANGULAR_VELOCITY = np.array([0.5, 0.5, 0.5])      # rad/s per axis (≈28.6�
 MAX_ANGULAR_ACCELERATION = np.array([2.0, 2.0, 2.0])  # rad/s² per axis
 
 # Orientation limits from neutral position (±20 degrees = ±0.349 radians)
-NEUTRAL_ORIENTATION = np.array([np.pi, 0.0, -np.pi])  # rx=π, ry=0, rz=-π (pointing down)
+NEUTRAL_ORIENTATION = np.array([np.pi, 0.0, np.pi])  # rx=π, ry=0, rz=π (pointing down, processed)
 ORIENTATION_LIMITS = {
     'rx_min': np.pi - 0.349, 'rx_max': np.pi + 0.349,  # ±20° from neutral
     'ry_min': -0.349, 'ry_max': 0.349,                  # ±20° from neutral
-    'rz_min': -np.pi, 'rz_max': -np.pi                  # Fixed at -π
+    'rz_min': np.pi - 0.349, 'rz_max': np.pi + 0.349   # ±20° from neutral (processed)
 }
 
 # === Position Bounds (xyz) ===
