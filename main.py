@@ -76,6 +76,21 @@ def create_trajectory(trajectory_type: str, **kwargs) -> Trajectory:
         duration = kwargs.get('duration', 10.0)  # rz test duration
         return TrajectoryGenerator.rz_test_trajectory(duration)
     
+    elif trajectory_type == "realistic":
+        waypoints = kwargs.get('waypoints', [])
+        acceleration_profile = kwargs.get('acceleration_profile', 'smooth')
+        num_points = kwargs.get('num_points', 200)
+        return_home = kwargs.get('return_home', True)
+        num_waypoints = kwargs.get('num_waypoints', 5)
+        roughness = kwargs.get('roughness', 0.0)
+        speed_factor = kwargs.get('speed_factor', 1.0)
+        speed_limit = kwargs.get('speed_limit', 0.1)
+        orientation_change_interval = kwargs.get('orientation_change_interval', 0)
+        return TrajectoryGenerator.realistic_kuka_movement(
+            waypoints, acceleration_profile, num_points, return_home,
+            num_waypoints, roughness, speed_factor, speed_limit, orientation_change_interval
+        )
+    
     else:
         raise ValueError(f"Unknown trajectory type: {trajectory_type}")
 
@@ -84,7 +99,7 @@ def main():
     """Main function."""
     parser = argparse.ArgumentParser(description="KUKA Motion Control System")
     parser.add_argument("--trajectory", "-t", default="circle", 
-                       choices=["line", "circle", "square", "infinity", "cube", "dvd", "orientation", "ry_test", "rx_test", "orientation_circle", "rz_test"],
+                       choices=["line", "circle", "square", "infinity", "cube", "dvd", "orientation", "ry_test", "rx_test", "orientation_circle", "rz_test", "realistic"],
                        help="Trajectory type to execute")
     parser.add_argument("--mock", "-m", action="store_true",
                        help="Use mock KUKA interface for testing")
@@ -121,6 +136,24 @@ def main():
                        help="Show only position plot (no orientation arrows)")
     parser.add_argument("--test-connection", action="store_true",
                        help="Test KUKA connection only")
+    parser.add_argument("--waypoints", nargs='+', type=float, 
+                       help="Waypoints for realistic trajectory (x1 y1 z1 x2 y2 z2 ...)")
+    parser.add_argument("--acceleration-profile", choices=["smooth", "jerky", "stop_go"], 
+                       default="smooth", help="Acceleration profile for realistic trajectory")
+    parser.add_argument("--num-points", type=int, default=200,
+                       help="Number of trajectory points to generate")
+    parser.add_argument("--no-return-home", action="store_true",
+                       help="Don't return to home position after realistic trajectory")
+    parser.add_argument("--num-waypoints", type=int, default=5,
+                       help="Number of random waypoints to generate (if no waypoints provided)")
+    parser.add_argument("--roughness", type=float, default=0.0,
+                       help="Movement roughness (0.0 = smooth, 1.0 = very rough)")
+    parser.add_argument("--speed-factor", type=float, default=1.0,
+                       help="Speed multiplier (0.5 = slow, 1.0 = normal, 2.0 = fast)")
+    parser.add_argument("--speed-limit", type=float, default=0.1,
+                       help="Maximum velocity in m/s (0.05 = slow, 0.1 = normal, 0.2 = fast)")
+    parser.add_argument("--orientation-change-interval", type=int, default=0,
+                       help="Change rx/ry orientation every N waypoints (0 = no change)")
     
     args = parser.parse_args()
     
@@ -173,6 +206,39 @@ def main():
         'end_pos': args.end_pos,
         'duration': default_duration
     }
+    
+    # Handle realistic trajectory parameters
+    if args.trajectory == "realistic":
+        if args.waypoints:
+            # Convert waypoints from flat list to list of [x, y, z] coordinates
+            waypoints = []
+            for i in range(0, len(args.waypoints), 3):
+                if i + 2 < len(args.waypoints):
+                    waypoints.append([args.waypoints[i], args.waypoints[i+1], args.waypoints[i+2]])
+            
+            trajectory_kwargs.update({
+                'waypoints': waypoints,
+                'acceleration_profile': args.acceleration_profile,
+                'num_points': args.num_points,
+                'return_home': not args.no_return_home,
+                'roughness': args.roughness,
+                'speed_factor': args.speed_factor,
+                'speed_limit': args.speed_limit,
+                'orientation_change_interval': args.orientation_change_interval
+            })
+        else:
+            # Generate random waypoints
+            trajectory_kwargs.update({
+                'waypoints': None,  # Will generate random waypoints
+                'acceleration_profile': args.acceleration_profile,
+                'num_points': args.num_points,
+                'return_home': not args.no_return_home,
+                'num_waypoints': args.num_waypoints,
+                'roughness': args.roughness,
+                'speed_factor': args.speed_factor,
+                'speed_limit': args.speed_limit,
+                'orientation_change_interval': args.orientation_change_interval
+            })
     
     trajectory = create_trajectory(args.trajectory, **trajectory_kwargs)
     print(f"✅ Trajectory created: {args.trajectory}, duration: {trajectory.duration:.1f}s")

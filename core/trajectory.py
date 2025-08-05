@@ -606,3 +606,267 @@ class TrajectoryGenerator:
             orientations.append([rx, ry, rz])
         
         return Trajectory(times, positions, orientations)
+    
+    @staticmethod
+    def realistic_kuka_movement(waypoints: List[List[float]] = None, 
+                               acceleration_profile: str = "smooth",
+                               num_points: int = 200,
+                               return_home: bool = True,
+                               num_waypoints: int = 5,
+                               roughness: float = 0.0,
+                               speed_factor: float = 1.0,
+                               speed_limit: float = 0.1,
+                               orientation_change_interval: int = 0) -> Trajectory:
+        """
+        Generate a realistic KUKA movement trajectory between multiple waypoints.
+        Simulates different acceleration profiles and motion characteristics.
+        
+        Args:
+            waypoints: List of [x, y, z] positions to visit (if None, generates random waypoints)
+            acceleration_profile: Motion profile type ("smooth", "jerky", "stop_go")
+            num_points: Number of trajectory points to generate
+            return_home: Whether to return to home position after visiting all waypoints
+            num_waypoints: Number of random waypoints to generate (if waypoints is None)
+            roughness: Control for movement roughness (0.0 = smooth, 1.0 = very rough)
+            speed_factor: Speed multiplier (1.0 = normal, 0.5 = slow, 2.0 = fast)
+            speed_limit: Maximum velocity in m/s (0.05 = slow, 0.1 = normal, 0.2 = fast)
+            orientation_change_interval: Change rx/ry orientation every N waypoints (0 = no change)
+        """
+        import config
+        
+        # Generate random waypoints if none provided
+        if waypoints is None:
+            waypoints = TrajectoryGenerator._generate_random_waypoints(num_waypoints)
+        
+        # Add home position at the end if requested
+        if return_home:
+            waypoints = waypoints + [config.HOME_POSITION]
+        
+        # Generate orientations for each waypoint
+        orientations_list = TrajectoryGenerator._generate_orientations_for_waypoints(
+            len(waypoints), orientation_change_interval
+        )
+        
+        # Calculate total distance for time allocation
+        total_distance = 0
+        for i in range(len(waypoints) - 1):
+            start = np.array(waypoints[i])
+            end = np.array(waypoints[i + 1])
+            total_distance += np.linalg.norm(end - start)
+        
+        # Calculate duration based on speed limit and total distance
+        # Use speed_limit as the target velocity, but ensure minimum duration
+        target_duration = total_distance / speed_limit
+        duration = max(target_duration, 5.0)  # Minimum 5 seconds
+        
+        # Apply speed factor to duration
+        duration = duration / speed_factor
+        
+        times = []
+        positions = []
+        orientations = []
+        
+        # Generate trajectory based on acceleration profile
+        if acceleration_profile == "smooth":
+            # Smooth motion with continuous acceleration
+            times = np.linspace(0, duration, num_points)
+            
+            for t in times:
+                # Parameterize through waypoints
+                segment_progress = t / duration
+                segment_idx = int(segment_progress * (len(waypoints) - 1))
+                segment_t = (segment_progress * (len(waypoints) - 1)) - segment_idx
+                
+                if segment_idx >= len(waypoints) - 1:
+                    pos = waypoints[-1]
+                    orientation = orientations_list[-1]
+                else:
+                    start_pos = np.array(waypoints[segment_idx])
+                    end_pos = np.array(waypoints[segment_idx + 1])
+                    start_orientation = np.array(orientations_list[segment_idx])
+                    end_orientation = np.array(orientations_list[segment_idx + 1])
+                    
+                    # Smooth interpolation with acceleration/deceleration
+                    # Use smoothstep function for natural motion
+                    smooth_t = 3 * segment_t**2 - 2 * segment_t**3
+                    
+                    # Add roughness if specified
+                    if roughness > 0:
+                        roughness_offset = roughness * 0.01 * np.sin(20 * segment_t) * np.exp(-5 * (segment_t - 0.5)**2)
+                        smooth_t = np.clip(smooth_t + roughness_offset, 0, 1)
+                    
+                    pos = start_pos + smooth_t * (end_pos - start_pos)
+                    orientation = start_orientation + smooth_t * (end_orientation - start_orientation)
+                
+                positions.append(pos.tolist() if hasattr(pos, 'tolist') else pos)
+                orientations.append(orientation.tolist() if hasattr(orientation, 'tolist') else orientation)
+        
+        elif acceleration_profile == "jerky":
+            # Jerky motion with sudden direction changes
+            times = np.linspace(0, duration, num_points)
+            
+            for t in times:
+                # Parameterize through waypoints
+                segment_progress = t / duration
+                segment_idx = int(segment_progress * (len(waypoints) - 1))
+                segment_t = (segment_progress * (len(waypoints) - 1)) - segment_idx
+                
+                if segment_idx >= len(waypoints) - 1:
+                    pos = waypoints[-1]
+                    orientation = orientations_list[-1]
+                else:
+                    start_pos = np.array(waypoints[segment_idx])
+                    end_pos = np.array(waypoints[segment_idx + 1])
+                    start_orientation = np.array(orientations_list[segment_idx])
+                    end_orientation = np.array(orientations_list[segment_idx + 1])
+                    
+                    # Jerky interpolation with sudden changes
+                    # Add some randomness to make it more realistic
+                    jerky_t = segment_t + (0.1 + roughness * 0.2) * np.sin(20 * segment_t) * np.exp(-5 * (segment_t - 0.5)**2)
+                    jerky_t = np.clip(jerky_t, 0, 1)
+                    pos = start_pos + jerky_t * (end_pos - start_pos)
+                    orientation = start_orientation + jerky_t * (end_orientation - start_orientation)
+                
+                positions.append(pos.tolist() if hasattr(pos, 'tolist') else pos)
+                orientations.append(orientation.tolist() if hasattr(orientation, 'tolist') else orientation)
+        
+        elif acceleration_profile == "stop_go":
+            # Stop-and-go motion with pauses at waypoints
+            # Simplified approach to avoid time sequence issues
+            times = np.linspace(0, duration, num_points)
+            
+            for t in times:
+                # Parameterize through waypoints
+                segment_progress = t / duration
+                segment_idx = int(segment_progress * (len(waypoints) - 1))
+                segment_t = (segment_progress * (len(waypoints) - 1)) - segment_idx
+                
+                if segment_idx >= len(waypoints) - 1:
+                    pos = waypoints[-1]
+                    orientation = orientations_list[-1]
+                else:
+                    start_pos = np.array(waypoints[segment_idx])
+                    end_pos = np.array(waypoints[segment_idx + 1])
+                    start_orientation = np.array(orientations_list[segment_idx])
+                    end_orientation = np.array(orientations_list[segment_idx + 1])
+                    
+                    # Stop-and-go interpolation with pauses
+                    # Create pauses by modifying the interpolation
+                    pause_zone = 0.1 + roughness * 0.1  # 10-20% of segment for pause based on roughness
+                    if segment_t < pause_zone:
+                        # Pause at start
+                        pos = start_pos
+                        orientation = start_orientation
+                    elif segment_t > (1 - pause_zone):
+                        # Pause at end
+                        pos = end_pos
+                        orientation = end_orientation
+                    else:
+                        # Normal movement
+                        adjusted_t = (segment_t - pause_zone) / (1 - 2 * pause_zone)
+                        adjusted_t = np.clip(adjusted_t, 0, 1)
+                        pos = start_pos + adjusted_t * (end_pos - start_pos)
+                        orientation = start_orientation + adjusted_t * (end_orientation - start_orientation)
+                
+                positions.append(pos.tolist() if hasattr(pos, 'tolist') else pos)
+                orientations.append(orientation.tolist() if hasattr(orientation, 'tolist') else orientation)
+        
+        else:
+            raise ValueError(f"Unknown acceleration profile: {acceleration_profile}")
+        
+        return Trajectory(times, positions, orientations)
+    
+    @staticmethod
+    def _generate_random_waypoints(num_waypoints: int) -> List[List[float]]:
+        """
+        Generate random waypoints within the KUKA workspace.
+        Respects position limits and safety padding from config.
+        
+        Args:
+            num_waypoints: Number of random waypoints to generate
+            
+        Returns:
+            List of [x, y, z] coordinates
+        """
+        import config
+        
+        waypoints = []
+        
+        # Use position limits from config (already includes safety padding)
+        x_bounds = [config.POSITION_LIMITS['x_min'], config.POSITION_LIMITS['x_max']]
+        y_bounds = [config.POSITION_LIMITS['y_min'], config.POSITION_LIMITS['y_max']]
+        z_bounds = [config.POSITION_LIMITS['z_min'], config.POSITION_LIMITS['z_max']]
+        
+        print(f"📐 Generating {num_waypoints} random waypoints within bounds:")
+        print(f"   X: [{x_bounds[0]:.3f}, {x_bounds[1]:.3f}]")
+        print(f"   Y: [{y_bounds[0]:.3f}, {y_bounds[1]:.3f}]")
+        print(f"   Z: [{z_bounds[0]:.3f}, {z_bounds[1]:.3f}]")
+        
+        for i in range(num_waypoints):
+            x = np.random.uniform(x_bounds[0], x_bounds[1])
+            y = np.random.uniform(y_bounds[0], y_bounds[1])
+            z = np.random.uniform(z_bounds[0], z_bounds[1])
+            waypoints.append([x, y, z])
+            print(f"   Waypoint {i+1}: [{x:.3f}, {y:.3f}, {z:.3f}]")
+        
+        return waypoints
+    
+    @staticmethod
+    def _generate_orientations_for_waypoints(num_waypoints: int, change_interval: int) -> List[List[float]]:
+        """
+        Generate orientations for waypoints with changes every N waypoints.
+        
+        Args:
+            num_waypoints: Number of waypoints
+            change_interval: Change orientation every N waypoints (0 = no change)
+            
+        Returns:
+            List of [rx, ry, rz] orientations
+        """
+        import config
+        
+        orientations = []
+        
+        if change_interval == 0:
+            # No orientation changes - use neutral for all waypoints
+            for _ in range(num_waypoints):
+                orientations.append(config.NEUTRAL_ORIENTATION.tolist())
+            return orientations
+        
+        # Define orientation variations (within limits)
+        rx_variations = [
+            config.NEUTRAL_ORIENTATION[0],  # Default
+            config.NEUTRAL_ORIENTATION[0] + 0.2,  # +11.5°
+            config.NEUTRAL_ORIENTATION[0] - 0.2,  # -11.5°
+            config.NEUTRAL_ORIENTATION[0] + 0.3,  # +17.2°
+            config.NEUTRAL_ORIENTATION[0] - 0.3,  # -17.2°
+        ]
+        
+        ry_variations = [
+            config.NEUTRAL_ORIENTATION[1],  # Default
+            config.NEUTRAL_ORIENTATION[1] + 0.2,  # +11.5°
+            config.NEUTRAL_ORIENTATION[1] - 0.2,  # -11.5°
+            config.NEUTRAL_ORIENTATION[1] + 0.3,  # +17.2°
+            config.NEUTRAL_ORIENTATION[1] - 0.3,  # -17.2°
+        ]
+        
+        # Keep rz at neutral (processed)
+        rz_neutral = config.NEUTRAL_ORIENTATION[2]
+        
+        for i in range(num_waypoints):
+            if i == 0 or i == num_waypoints - 1:
+                # Start and end with neutral orientation
+                orientations.append(config.NEUTRAL_ORIENTATION.tolist())
+            elif change_interval > 0 and i % change_interval == 0:
+                # Change orientation every N waypoints
+                rx_idx = (i // change_interval) % len(rx_variations)
+                ry_idx = (i // change_interval) % len(ry_variations)
+                
+                rx = rx_variations[rx_idx]
+                ry = ry_variations[ry_idx]
+                orientations.append([rx, ry, rz_neutral])
+            else:
+                # Keep previous orientation
+                orientations.append(orientations[-1] if orientations else config.NEUTRAL_ORIENTATION.tolist())
+        
+        return orientations
