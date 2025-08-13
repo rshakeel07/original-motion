@@ -18,6 +18,10 @@ DT = 1.0 / CONTROL_FREQUENCY
 Kp = np.array([2.0, 2.0, 2.0])  # Proportional gains for xyz (increased for faster response)
 Kd = np.array([0.1, 0.1, 0.1])  # Derivative gains (optional)
 
+# === Command Smoothing ===
+COMMAND_FILTER_ALPHA = 0.3      # Smoothing factor (0.1 = very smooth, 0.9 = less smooth)
+MAX_ACCELERATION_CHANGE = 0.05   # Maximum change in command per step (m/s²)
+
 # === Safety Limits ===
 MAX_VELOCITY = np.array([0.10, 0.10, 0.10])      # m/s per axis (15 cm/s - realistic for KUKA)
 MAX_ACCELERATION = np.array([1.0, 1.0, 1.0])  # m/s² per axis (increased for faster acceleration)

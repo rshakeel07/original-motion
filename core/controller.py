@@ -86,10 +86,16 @@ class Controller:
     Computes xdot commands based on position error and safety limits.
     """
     
-    def __init__(self):
+    def __init__(self, smooth_commands=False, filter_alpha=None, max_accel_change=None):
         self.safety_limiter = SafetyLimiter()
         self.last_error = np.zeros(3)
         self.last_time = time.time()
+        
+        # Command smoothing for smooth acceleration
+        self.last_command = np.zeros(6)
+        self.command_filter_alpha = filter_alpha or config.COMMAND_FILTER_ALPHA
+        self.max_acceleration_change = max_accel_change or config.MAX_ACCELERATION_CHANGE
+        self.smooth_commands = smooth_commands
     
     def compute_command(self, desired_state: Dict[str, Any], 
                        actual_position: np.ndarray, 
@@ -167,7 +173,40 @@ class Controller:
         # Combine position and orientation commands
         xdot_full = np.concatenate([xdot_cmd, orientation_cmd])
         
+        # Apply command smoothing for smooth acceleration (only if enabled)
+        if self.smooth_commands:
+            xdot_full = self._smooth_command(xdot_full)
+        
+        # Store last command for next iteration
+        self.last_command = xdot_full.copy()
+        
         return xdot_full
+    
+    def _smooth_command(self, command: np.ndarray) -> np.ndarray:
+        """
+        Smooth the command to prevent sudden acceleration changes.
+        
+        Args:
+            command: Raw command from controller
+            
+        Returns:
+            Smoothed command
+        """
+        # Apply low-pass filter to smooth commands
+        smoothed = (self.command_filter_alpha * command + 
+                   (1 - self.command_filter_alpha) * self.last_command)
+        
+        # Limit maximum change per step to prevent sudden jumps
+        max_change = self.max_acceleration_change * config.DT
+        change = smoothed - self.last_command
+        change_magnitude = np.linalg.norm(change)
+        
+        if change_magnitude > max_change:
+            # Normalize and scale to respect maximum change
+            change_normalized = change / change_magnitude * max_change
+            smoothed = self.last_command + change_normalized
+        
+        return smoothed
     
     def emergency_stop(self) -> np.ndarray:
         """Return zero velocity command for emergency stop."""
@@ -179,10 +218,11 @@ class ControlLoop:
     Main control loop that coordinates trajectory execution.
     """
     
-    def __init__(self, trajectory: Trajectory, kuka_interface):
+    def __init__(self, trajectory: Trajectory, kuka_interface, smooth_commands=False, 
+                 filter_alpha=None, max_accel_change=None):
         self.trajectory = trajectory
         self.kuka_interface = kuka_interface
-        self.controller = Controller()
+        self.controller = Controller(smooth_commands, filter_alpha, max_accel_change)
         self.start_time = None
         self.is_running = False
         

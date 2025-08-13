@@ -785,13 +785,14 @@ class TrajectoryGenerator:
                     start_orientation = np.array(orientations_list[segment_idx])
                     end_orientation = np.array(orientations_list[segment_idx + 1])
                     
-                    # Smooth interpolation with acceleration/deceleration
-                    # Use smoothstep function for natural motion
-                    smooth_t = 3 * segment_t**2 - 2 * segment_t**3
+                    # Enhanced smooth interpolation with proper acceleration ramps
+                    # Use 5th order polynomial for smoother acceleration/deceleration
+                    # This ensures velocity and acceleration are continuous at waypoints
+                    smooth_t = 10 * segment_t**3 - 15 * segment_t**4 + 6 * segment_t**5
                     
-                    # Add roughness if specified
+                    # Add roughness if specified (but keep it subtle)
                     if roughness > 0:
-                        roughness_offset = roughness * 0.01 * np.sin(20 * segment_t) * np.exp(-5 * (segment_t - 0.5)**2)
+                        roughness_offset = roughness * 0.005 * np.sin(10 * segment_t) * np.exp(-8 * (segment_t - 0.5)**2)
                         smooth_t = np.clip(smooth_t + roughness_offset, 0, 1)
                     
                     pos = start_pos + smooth_t * (end_pos - start_pos)
@@ -799,6 +800,35 @@ class TrajectoryGenerator:
                 
                 positions.append(pos.tolist() if hasattr(pos, 'tolist') else pos)
                 orientations.append(orientation.tolist() if hasattr(orientation, 'tolist') else orientation)
+        
+        elif acceleration_profile == "ultra_smooth":
+            # Ultra-smooth motion with minimal acceleration changes
+            times = np.linspace(0, duration, num_points)
+            
+            for t in times:
+                # Parameterize through waypoints
+                segment_progress = t / duration
+                segment_idx = int(segment_progress * (len(waypoints) - 1))
+                segment_t = (segment_progress * (len(waypoints) - 1)) - segment_idx
+                
+                if segment_idx >= len(waypoints) - 1:
+                    pos = waypoints[-1]
+                    orientation = orientations_list[-1]
+                else:
+                    start_pos = np.array(waypoints[segment_idx])
+                    end_pos = np.array(waypoints[segment_idx + 1])
+                    start_orientation = np.array(orientations_list[segment_idx])
+                    end_orientation = np.array(orientations_list[segment_idx + 1])
+                    
+                    # Ultra-smooth 7th order polynomial for minimal acceleration changes
+                    # This creates the smoothest possible motion with continuous derivatives
+                    ultra_smooth_t = (35 * segment_t**4 - 84 * segment_t**5 + 70 * segment_t**6 - 20 * segment_t**7)
+                    
+                    pos = start_pos + ultra_smooth_t * (end_pos - start_pos)
+                    orientation = start_orientation + ultra_smooth_t * (end_orientation - start_orientation)
+                
+                positions.append(pos.tolist() if hasattr(pos, 'tolist') else pos)
+                orientations.append(orientation.tolist() if hasattr(pos, 'tolist') else orientation)
         
         elif acceleration_profile == "jerky":
             # Jerky motion with sudden direction changes

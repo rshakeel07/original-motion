@@ -143,7 +143,7 @@ def main():
                        help="Test KUKA connection only")
     parser.add_argument("--waypoints", nargs='+', type=float, 
                        help="Waypoints for realistic trajectory (x1 y1 z1 x2 y2 z2 ...)")
-    parser.add_argument("--acceleration-profile", choices=["smooth", "jerky", "stop_go"], 
+    parser.add_argument("--acceleration-profile", choices=["smooth", "ultra_smooth", "jerky", "stop_go"], 
                        default="smooth", help="Acceleration profile for realistic trajectory")
     parser.add_argument("--num-points", type=int, default=200,
                        help="Number of trajectory points to generate")
@@ -160,12 +160,26 @@ def main():
     parser.add_argument("--orientation-change-interval", type=int, default=0,
                        help="Change rx/ry orientation every N waypoints (0 = no change)")
     
+    # Command smoothing parameters
+    parser.add_argument("--smooth-commands", action="store_true",
+                       help="Enable command smoothing for smoother acceleration")
+    parser.add_argument("--filter-alpha", type=float, default=0.3,
+                       help="Command smoothing factor (0.1 = very smooth, 0.9 = less smooth)")
+    parser.add_argument("--max-accel-change", type=float, default=0.05,
+                       help="Maximum acceleration change per step (m/s²)")
+    
     args = parser.parse_args()
     
     # Add speed_limit to trajectory kwargs for all trajectory types
     trajectory_kwargs = {}
     if hasattr(args, 'speed_limit'):
         trajectory_kwargs['speed_limit'] = args.speed_limit
+    
+    # Add command smoothing parameters
+    if args.smooth_commands:
+        trajectory_kwargs['smooth_commands'] = True
+        trajectory_kwargs['filter_alpha'] = args.filter_alpha
+        trajectory_kwargs['max_accel_change'] = args.max_accel_change
     
     print("🤖 KUKA Motion Control System")
     print("=" * 40)
@@ -270,8 +284,14 @@ def main():
         )
         plotter.setup_plot()
     
-    # Create control loop
-    control_loop = ControlLoop(trajectory, kuka_interface)
+    # Create control loop with smoothing parameters
+    control_loop = ControlLoop(
+        trajectory, 
+        kuka_interface,
+        smooth_commands=args.smooth_commands,
+        filter_alpha=args.filter_alpha,
+        max_accel_change=args.max_accel_change
+    )
     
     try:
         # Connect to KUKA
