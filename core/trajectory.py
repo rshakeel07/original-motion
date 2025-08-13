@@ -16,7 +16,8 @@ class Trajectory:
     """
     
     def __init__(self, times: List[float], positions: List[List[float]], 
-                 orientations: Optional[List[List[float]]] = None):
+                 orientations: Optional[List[List[float]]] = None,
+                 speed_limit: float = None):
         """
         Initialize trajectory with waypoints.
         
@@ -24,10 +25,18 @@ class Trajectory:
             times: List of time points (seconds)
             positions: List of [x, y, z] positions
             orientations: Optional list of [roll, pitch, yaw] orientations
+            speed_limit: Maximum allowed velocity in m/s (if None, no limit enforced)
         """
         self.times = np.array(times)
         self.positions = np.array(positions)
         self.orientations = np.array(orientations) if orientations else None
+        self.speed_limit = speed_limit
+        
+        # If speed limit is specified, enforce it by re-timing the trajectory
+        if speed_limit is not None:
+            self.times, self.positions, self.orientations = self._enforce_speed_limit(
+                self.times, self.positions, self.orientations, speed_limit
+            )
         
         # Create splines for position
         self.position_spline = CubicSpline(self.times, self.positions, axis=0)
@@ -39,6 +48,96 @@ class Trajectory:
             self.angular_velocity_spline = self.orientation_spline.derivative()
         
         self.duration = self.times[-1] - self.times[0]
+    
+    def _enforce_speed_limit(self, times: np.ndarray, positions: np.ndarray, 
+                            orientations: Optional[np.ndarray], speed_limit: float) -> Tuple[np.ndarray, np.ndarray, Optional[np.ndarray]]:
+        """
+        Enforce speed limit by re-timing the trajectory.
+        
+        Args:
+            times: Original time array
+            positions: Position array
+            orientations: Orientation array (optional)
+            speed_limit: Maximum allowed velocity in m/s
+            
+        Returns:
+            Tuple of (new_times, new_positions, new_orientations)
+        """
+        # Create temporary spline to compute velocities
+        temp_spline = CubicSpline(times, positions, axis=0)
+        temp_velocity_spline = temp_spline.derivative()
+        
+        # Sample velocities at high frequency to find violations
+        sample_times = np.linspace(times[0], times[-1], len(times) * 10)
+        velocities = temp_velocity_spline(sample_times)
+        speeds = np.linalg.norm(velocities, axis=1)
+        
+        # Find where speed limit is exceeded
+        violations = speeds > speed_limit
+        
+        if not np.any(violations):
+            # No violations, return original trajectory
+            return times, positions, orientations
+        
+        print(f"⚠️  Speed limit {speed_limit} m/s exceeded. Re-timing trajectory...")
+        
+        # Compute new timing that respects speed limit
+        new_times = [times[0]]
+        new_positions = [positions[0]]
+        new_orientations = [orientations[0]] if orientations is not None else None
+        
+        current_time = times[0]
+        current_pos = positions[0]
+        
+        # Step through trajectory with velocity-constrained timing
+        for i in range(1, len(times)):
+            target_pos = positions[i]
+            target_time = times[i]
+            
+            # Calculate distance to next waypoint
+            distance = np.linalg.norm(target_pos - current_pos)
+            
+            # Calculate minimum time needed to reach next waypoint at speed limit
+            min_time_needed = distance / speed_limit
+            
+            # Use the larger of: original time difference or minimum time needed
+            time_step = max(target_time - times[i-1], min_time_needed)
+            
+            # Add intermediate points if needed to respect speed limit
+            if time_step > min_time_needed:
+                # We can move faster than speed limit, add intermediate points
+                num_intermediate = max(1, int(time_step / min_time_needed))
+                for j in range(1, num_intermediate):
+                    alpha = j / num_intermediate
+                    interp_pos = current_pos + alpha * (target_pos - current_pos)
+                    interp_time = current_time + alpha * time_step
+                    
+                    new_times.append(interp_time)
+                    new_positions.append(interp_pos)
+                    
+                    if orientations is not None:
+                        interp_orient = orientations[i-1] + alpha * (orientations[i] - orientations[i-1])
+                        new_orientations.append(interp_orient)
+            
+            # Add the target waypoint
+            current_time += time_step
+            new_times.append(current_time)
+            new_positions.append(target_pos)
+            
+            if orientations is not None:
+                new_orientations.append(orientations[i])
+            
+            current_pos = target_pos
+        
+        # Convert to numpy arrays
+        new_times = np.array(new_times)
+        new_positions = np.array(new_positions)
+        new_orientations = np.array(new_orientations) if new_orientations else None
+        
+        print(f"✅ Trajectory re-timed: {len(times)} → {len(new_times)} points")
+        print(f"   New duration: {new_times[-1] - new_times[0]:.2f}s (was {times[-1] - times[0]:.2f}s)")
+        
+        return new_times, new_positions, new_orientations
     
     def get_position(self, t: float) -> np.ndarray:
         """Get position at time t."""
@@ -84,7 +183,7 @@ class TrajectoryGenerator:
     
     @staticmethod
     def line_trajectory(start_pos: List[float], end_pos: List[float], 
-                       duration: float, num_points: int = 50) -> Trajectory:
+                       duration: float, num_points: int = 50, speed_limit: float = None) -> Trajectory:
         """Generate a straight line trajectory."""
         times = np.linspace(0, duration, num_points)
         positions = []
@@ -94,11 +193,11 @@ class TrajectoryGenerator:
             pos = np.array(start_pos) * (1 - alpha) + np.array(end_pos) * alpha
             positions.append(pos.tolist())
         
-        return Trajectory(times.tolist(), positions)
+        return Trajectory(times.tolist(), positions, speed_limit=speed_limit)
     
     @staticmethod
     def circle_trajectory(center: List[float], radius: float, 
-                         duration: float, num_points: int = 100) -> Trajectory:
+                         duration: float, num_points: int = 100, speed_limit: float = None) -> Trajectory:
         """Generate a circular trajectory."""
         times = np.linspace(0, duration, num_points)
         positions = []
@@ -110,7 +209,7 @@ class TrajectoryGenerator:
             z = center[2]
             positions.append([x, y, z])
         
-        return Trajectory(times.tolist(), positions)
+        return Trajectory(times.tolist(), positions, speed_limit=speed_limit)
     
     @staticmethod
     def square_trajectory(center: List[float], side_length: float, 
@@ -774,7 +873,8 @@ class TrajectoryGenerator:
         else:
             raise ValueError(f"Unknown acceleration profile: {acceleration_profile}")
         
-        return Trajectory(times, positions, orientations)
+        # Create trajectory with speed limit enforcement
+        return Trajectory(times, positions, orientations, speed_limit=speed_limit)
     
     @staticmethod
     def _generate_random_waypoints(num_waypoints: int) -> List[List[float]]:

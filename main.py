@@ -22,17 +22,20 @@ from utils.logger import DataLogger, RealTimePlotter
 def create_trajectory(trajectory_type: str, **kwargs) -> Trajectory:
     """Create trajectory based on type and parameters."""
     
+    # Get speed limit if provided
+    speed_limit = kwargs.get('speed_limit', None)
+    
     if trajectory_type == "line":
         start_pos = kwargs.get('start_pos', [0.0, 0.0, 0.0])
         end_pos = kwargs.get('end_pos', [0.2, 0.0, 0.0])
         duration = kwargs.get('duration', 5.0)
-        return TrajectoryGenerator.line_trajectory(start_pos, end_pos, duration)
+        return TrajectoryGenerator.line_trajectory(start_pos, end_pos, duration, speed_limit=speed_limit)
     
     elif trajectory_type == "circle":
         center = kwargs.get('center', config.HOME_POSITION)  # Home position
         radius = kwargs.get('radius', 0.02)  # Small radius for safety
         duration = kwargs.get('duration', 10.0)
-        return TrajectoryGenerator.circle_trajectory(center, radius, duration)
+        return TrajectoryGenerator.circle_trajectory(center, radius, duration, speed_limit=speed_limit)
     
     elif trajectory_type == "square":
         center = kwargs.get('center', config.HOME_POSITION)  # Home position
@@ -158,6 +161,11 @@ def main():
                        help="Change rx/ry orientation every N waypoints (0 = no change)")
     
     args = parser.parse_args()
+    
+    # Add speed_limit to trajectory kwargs for all trajectory types
+    trajectory_kwargs = {}
+    if hasattr(args, 'speed_limit'):
+        trajectory_kwargs['speed_limit'] = args.speed_limit
     
     print("🤖 KUKA Motion Control System")
     print("=" * 40)

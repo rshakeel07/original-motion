@@ -19,7 +19,7 @@ Kp = np.array([2.0, 2.0, 2.0])  # Proportional gains for xyz (increased for fast
 Kd = np.array([0.1, 0.1, 0.1])  # Derivative gains (optional)
 
 # === Safety Limits ===
-MAX_VELOCITY = np.array([0.1, 0.1, 0.1])      # m/s per axis (15 cm/s - realistic for KUKA)
+MAX_VELOCITY = np.array([0.10, 0.10, 0.10])      # m/s per axis (15 cm/s - realistic for KUKA)
 MAX_ACCELERATION = np.array([1.0, 1.0, 1.0])  # m/s² per axis (increased for faster acceleration)
 
 # === Orientation Limits ===
