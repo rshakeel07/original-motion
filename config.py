@@ -26,6 +26,12 @@ MAX_ACCELERATION_CHANGE = 0.05   # Maximum change in command per step (m/s²)
 MAX_VELOCITY = np.array([0.10, 0.10, 0.10])      # m/s per axis (15 cm/s - realistic for KUKA)
 MAX_ACCELERATION = np.array([1.0, 1.0, 1.0])  # m/s² per axis (increased for faster acceleration)
 
+# === Trajectory Constraints ===
+# These parameters control the desired trajectory generation, separate from control limits
+TRAJECTORY_MAX_VELOCITY = 0.15      # Maximum velocity for desired trajectory (m/s)
+TRAJECTORY_MAX_ACCELERATION = 0.1   # Maximum acceleration for desired trajectory (m/s²)
+TRAJECTORY_SMOOTHNESS_FACTOR = 0.8  # Smoothness factor for trajectory generation (0.0 = rough, 1.0 = smooth)
+
 # === Orientation Limits ===
 # Angular velocity limits (rad/s)
 MAX_ANGULAR_VELOCITY = np.array([0.5, 0.5, 0.5])      # rad/s per axis (≈28.6°/s)

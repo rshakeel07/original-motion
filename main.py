@@ -22,64 +22,7 @@ from utils.logger import DataLogger, RealTimePlotter
 def create_trajectory(trajectory_type: str, **kwargs) -> Trajectory:
     """Create trajectory based on type and parameters."""
     
-    # Get speed limit if provided
-    speed_limit = kwargs.get('speed_limit', None)
-    
-    if trajectory_type == "line":
-        start_pos = kwargs.get('start_pos', [0.0, 0.0, 0.0])
-        end_pos = kwargs.get('end_pos', [0.2, 0.0, 0.0])
-        duration = kwargs.get('duration', 5.0)
-        return TrajectoryGenerator.line_trajectory(start_pos, end_pos, duration, speed_limit=speed_limit)
-    
-    elif trajectory_type == "circle":
-        center = kwargs.get('center', config.HOME_POSITION)  # Home position
-        radius = kwargs.get('radius', 0.02)  # Small radius for safety
-        duration = kwargs.get('duration', 10.0)
-        return TrajectoryGenerator.circle_trajectory(center, radius, duration, speed_limit=speed_limit)
-    
-    elif trajectory_type == "square":
-        center = kwargs.get('center', config.HOME_POSITION)  # Home position
-        side_length = kwargs.get('side_length', 0.04)  # Small square for safety
-        duration = kwargs.get('duration', 15.0)
-        return TrajectoryGenerator.square_trajectory(center, side_length, duration)
-    
-    elif trajectory_type == "infinity":
-        center = kwargs.get('center', config.HOME_POSITION)  # Home position
-        width = kwargs.get('width', 0.06)  # Width of infinity shape
-        height = kwargs.get('height', 0.04)  # Height of infinity shape
-        duration = kwargs.get('duration', 20.0)
-        return TrajectoryGenerator.infinity_trajectory(center, width, height, duration)
-    
-    elif trajectory_type == "cube":
-        duration = kwargs.get('duration', 30.0)  # Longer duration for 10 waypoints
-        return TrajectoryGenerator.cube_corners_trajectory(duration)
-    
-    elif trajectory_type == "dvd":
-        duration = kwargs.get('duration', 20.0)  # DVD bouncing duration
-        speed = kwargs.get('speed', 0.1)  # Bouncing speed
-        return TrajectoryGenerator.dvd_bounce_trajectory(duration, speed)
-    
-    elif trajectory_type == "orientation":
-        duration = kwargs.get('duration', 10.0)  # Orientation test duration
-        return TrajectoryGenerator.orientation_test_trajectory(duration)
-    
-    elif trajectory_type == "ry_test":
-        duration = kwargs.get('duration', 5.0)  # ry test duration
-        return TrajectoryGenerator.ry_test_trajectory(duration)
-    
-    elif trajectory_type == "rx_test":
-        duration = kwargs.get('duration', 5.0)  # rx test duration
-        return TrajectoryGenerator.rx_test_trajectory(duration)
-    
-    elif trajectory_type == "orientation_circle":
-        duration = kwargs.get('duration', 10.0)  # orientation circle duration
-        return TrajectoryGenerator.orientation_circle_trajectory(duration)
-    
-    elif trajectory_type == "rz_test":
-        duration = kwargs.get('duration', 10.0)  # rz test duration
-        return TrajectoryGenerator.rz_test_trajectory(duration)
-    
-    elif trajectory_type == "realistic":
+    if trajectory_type == "realistic":
         waypoints = kwargs.get('waypoints', [])
         acceleration_profile = kwargs.get('acceleration_profile', 'smooth')
         num_points = kwargs.get('num_points', 200)
@@ -88,10 +31,11 @@ def create_trajectory(trajectory_type: str, **kwargs) -> Trajectory:
         roughness = kwargs.get('roughness', 0.0)
         speed_factor = kwargs.get('speed_factor', 1.0)
         speed_limit = kwargs.get('speed_limit', 0.1)
+        acceleration_limit = kwargs.get('acceleration_limit', None)
         orientation_change_interval = kwargs.get('orientation_change_interval', 0)
         return TrajectoryGenerator.realistic_kuka_movement(
             waypoints, acceleration_profile, num_points, return_home,
-            num_waypoints, roughness, speed_factor, speed_limit, orientation_change_interval
+            num_waypoints, roughness, speed_factor, speed_limit, acceleration_limit, orientation_change_interval
         )
     
     else:
@@ -101,32 +45,14 @@ def create_trajectory(trajectory_type: str, **kwargs) -> Trajectory:
 def main():
     """Main function."""
     parser = argparse.ArgumentParser(description="KUKA Motion Control System")
-    parser.add_argument("--trajectory", "-t", default="circle", 
-                       choices=["line", "circle", "square", "infinity", "cube", "dvd", "orientation", "ry_test", "rx_test", "orientation_circle", "rz_test", "realistic"],
+    parser.add_argument("--trajectory", "-t", default="realistic", 
+                       choices=["realistic"],
                        help="Trajectory type to execute")
     parser.add_argument("--mock", "-m", action="store_true",
                        help="Use mock KUKA interface for testing")
-    parser.add_argument("--duration", "-d", type=float, default=None,
-                       help="Override trajectory duration")
-    parser.add_argument("--radius", "-r", type=float, default=0.02,
-                       help="Circle radius (for circle trajectory)")
-    parser.add_argument("--side-length", "-s", type=float, default=0.04,
-                       help="Square side length (for square trajectory)")
-    parser.add_argument("--width", "-w", type=float, default=0.06,
-                       help="Infinity shape width (for infinity trajectory)")
-    parser.add_argument("--height", "-ht", type=float, default=0.04,
-                       help="Infinity shape height (for infinity trajectory)")
-    parser.add_argument("--speed", type=float, default=0.1,
-                       help="Movement speed in m/s (for DVD trajectory)")
-    parser.add_argument("--start-pos", nargs=3, type=float, 
-                       default=config.HOME_POSITION,
-                       help="Start position [x y z] (for line trajectory)")
-    parser.add_argument("--end-pos", nargs=3, type=float,
-                       default=[config.HOME_POSITION[0] + 0.02, config.HOME_POSITION[1], config.HOME_POSITION[2]],  # Home + 0.02m in X
-                       help="End position [x y z] (for line trajectory)")
-    parser.add_argument("--center", nargs=3, type=float,
-                       default=config.HOME_POSITION,
-                       help="Center position [x y z] (for circle/square/infinity)")
+
+
+
     parser.add_argument("--no-logging", action="store_true",
                        help="Disable data logging")
     parser.add_argument("--no-plotting", action="store_true",
@@ -155,8 +81,10 @@ def main():
                        help="Movement roughness (0.0 = smooth, 1.0 = very rough)")
     parser.add_argument("--speed-factor", type=float, default=1.0,
                        help="Speed multiplier (0.5 = slow, 1.0 = normal, 2.0 = fast)")
-    parser.add_argument("--speed-limit", type=float, default=0.1,
-                       help="Maximum velocity in m/s (0.05 = slow, 0.1 = normal, 0.2 = fast)")
+    parser.add_argument("--speed-limit", type=float, default=None,
+                       help="Maximum velocity in m/s (if None, uses config default)")
+    parser.add_argument("--acceleration-limit", type=float, default=None,
+                       help="Maximum acceleration in m/s² (if None, uses config default)")
     parser.add_argument("--orientation-change-interval", type=int, default=0,
                        help="Change rx/ry orientation every N waypoints (0 = no change)")
     
@@ -170,10 +98,12 @@ def main():
     
     args = parser.parse_args()
     
-    # Add speed_limit to trajectory kwargs for all trajectory types
+    # Add speed_limit and acceleration_limit to trajectory kwargs for all trajectory types
     trajectory_kwargs = {}
     if hasattr(args, 'speed_limit'):
         trajectory_kwargs['speed_limit'] = args.speed_limit
+    if hasattr(args, 'acceleration_limit') and args.acceleration_limit is not None:
+        trajectory_kwargs['acceleration_limit'] = args.acceleration_limit
     
     # Add command smoothing parameters
     if args.smooth_commands:
@@ -204,32 +134,8 @@ def main():
     # Create trajectory
     print(f"📐 Creating {args.trajectory} trajectory...")
     
-    # Set default duration if not provided
-    if args.duration is None:
-        if args.trajectory == "line":
-            default_duration = 5.0
-        elif args.trajectory == "infinity":
-            default_duration = 20.0
-        elif args.trajectory == "dvd":
-            default_duration = 20.0
-        elif args.trajectory == "ry_test":
-            default_duration = 5.0
-        else:
-            default_duration = 10.0
-    else:
-        default_duration = args.duration
-    
-    trajectory_kwargs = {
-        'center': args.center,
-        'radius': args.radius,
-        'side_length': args.side_length,
-        'width': args.width,
-        'height': args.height,
-        'speed': args.speed,
-        'start_pos': args.start_pos,
-        'end_pos': args.end_pos,
-        'duration': default_duration
-    }
+    # Initialize trajectory kwargs
+    trajectory_kwargs = {}
     
     # Handle realistic trajectory parameters
     if args.trajectory == "realistic":
@@ -248,6 +154,7 @@ def main():
                 'roughness': args.roughness,
                 'speed_factor': args.speed_factor,
                 'speed_limit': args.speed_limit,
+                'acceleration_limit': args.acceleration_limit,
                 'orientation_change_interval': args.orientation_change_interval
             })
         else:
@@ -261,6 +168,7 @@ def main():
                 'roughness': args.roughness,
                 'speed_factor': args.speed_factor,
                 'speed_limit': args.speed_limit,
+                'acceleration_limit': args.acceleration_limit,
                 'orientation_change_interval': args.orientation_change_interval
             })
     
