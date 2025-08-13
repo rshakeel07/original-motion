@@ -833,37 +833,21 @@ class TrajectoryGenerator:
                 orientations.append(config.NEUTRAL_ORIENTATION.tolist())
             return orientations
         
-        # Define orientation variations (within limits)
-        rx_variations = [
-            config.NEUTRAL_ORIENTATION[0],  # Default
-            config.NEUTRAL_ORIENTATION[0] + 0.2,  # +11.5°
-            config.NEUTRAL_ORIENTATION[0] - 0.2,  # -11.5°
-            config.NEUTRAL_ORIENTATION[0] + 0.3,  # +17.2°
-            config.NEUTRAL_ORIENTATION[0] - 0.3,  # -17.2°
-        ]
-        
-        ry_variations = [
-            config.NEUTRAL_ORIENTATION[1],  # Default
-            config.NEUTRAL_ORIENTATION[1] + 0.2,  # +11.5°
-            config.NEUTRAL_ORIENTATION[1] - 0.2,  # -11.5°
-            config.NEUTRAL_ORIENTATION[1] + 0.3,  # +17.2°
-            config.NEUTRAL_ORIENTATION[1] - 0.3,  # -17.2°
-        ]
-        
         # Keep rz at neutral (processed)
         rz_neutral = config.NEUTRAL_ORIENTATION[2]
+        
+        # Get orientation limits from config
+        rx_min, rx_max = config.ORIENTATION_LIMITS['rx_min'], config.ORIENTATION_LIMITS['rx_max']
+        ry_min, ry_max = config.ORIENTATION_LIMITS['ry_min'], config.ORIENTATION_LIMITS['ry_max']
         
         for i in range(num_waypoints):
             if i == 0 or i == num_waypoints - 1:
                 # Start and end with neutral orientation
                 orientations.append(config.NEUTRAL_ORIENTATION.tolist())
             elif change_interval > 0 and i % change_interval == 0:
-                # Change orientation every N waypoints
-                rx_idx = (i // change_interval) % len(rx_variations)
-                ry_idx = (i // change_interval) % len(ry_variations)
-                
-                rx = rx_variations[rx_idx]
-                ry = ry_variations[ry_idx]
+                # Change orientation every N waypoints - generate random within limits
+                rx = np.random.uniform(rx_min, rx_max)
+                ry = np.random.uniform(ry_min, ry_max)
                 orientations.append([rx, ry, rz_neutral])
             else:
                 # Keep previous orientation

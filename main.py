@@ -134,6 +134,8 @@ def main():
                        help="Show orientation tracking chart")
     parser.add_argument("--show-position-only", action="store_true",
                        help="Show only position plot (no orientation arrows)")
+    parser.add_argument("--show-commands", action="store_true",
+                       help="Show commands sent to KUKA chart")
     parser.add_argument("--test-connection", action="store_true",
                        help="Test KUKA connection only")
     parser.add_argument("--waypoints", nargs='+', type=float, 
@@ -255,7 +257,8 @@ def main():
         plotter = RealTimePlotter(
             show_velocity=args.show_velocity,
             show_orientation=args.show_orientation,
-            show_position_only=args.show_position_only
+            show_position_only=args.show_position_only,
+            show_commands=args.show_commands
         )
         plotter.setup_plot()
     
@@ -315,7 +318,8 @@ def main():
                     desired_velocity_full,
                     actual_velocity_full,
                     desired_orientation=desired_orientation,
-                    actual_orientation=actual_orientation
+                    actual_orientation=actual_orientation,
+                    command=command
                 )
             
             time.sleep(config.DT)

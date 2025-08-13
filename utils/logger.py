@@ -114,19 +114,22 @@ class RealTimePlotter:
     Requires matplotlib for visualization.
     """
     
-    def __init__(self, show_velocity=False, show_orientation=False, show_position_only=False):
+    def __init__(self, show_velocity=False, show_orientation=False, show_position_only=False, show_commands=False):
         self.fig = None
         self.ax = None
         self.vel_ax = None  # Velocity subplot
         self.orient_ax = None  # Orientation subplot
+        self.cmd_ax = None  # Command subplot
         self.trajectory_line = None
         self.actual_line = None
         self.desired_line = None
         self.velocity_lines = {'xyz': [], 'orientation': []}  # Store velocity history
         self.orientation_lines = {'rx': [], 'ry': [], 'rz': []}  # Store orientation history
+        self.command_lines = {'vx': [], 'vy': [], 'vz': [], 'wx': [], 'wy': [], 'wz': []}  # Store command history
         self.show_velocity = show_velocity
         self.show_orientation = show_orientation
         self.show_position_only = show_position_only
+        self.show_commands = show_commands
         self.buttons = {}  # Store button widgets
         self.layout_changed = False  # Flag to indicate layout needs updating
         
@@ -148,33 +151,67 @@ class RealTimePlotter:
             from mpl_toolkits.mplot3d import Axes3D
             import config
             
-            if self.show_velocity and self.show_orientation:
-                # Both velocity and orientation charts
+            # Determine layout based on which charts are enabled
+            charts_enabled = sum([self.show_velocity, self.show_orientation, self.show_commands])
+            
+            if charts_enabled == 3:
+                # All three charts
+                self.fig = plt.figure(figsize=(16, 20))
+                gs = self.fig.add_gridspec(4, 1, height_ratios=[2, 1, 1, 1])
+                self.ax = self.fig.add_subplot(gs[0], projection='3d')
+                self.vel_ax = self.fig.add_subplot(gs[1]) if self.show_velocity else None
+                self.orient_ax = self.fig.add_subplot(gs[2]) if self.show_orientation else None
+                self.cmd_ax = self.fig.add_subplot(gs[3]) if self.show_commands else None
+            elif charts_enabled == 2:
+                # Two charts
                 self.fig = plt.figure(figsize=(16, 16))
                 gs = self.fig.add_gridspec(3, 1, height_ratios=[2, 1, 1])
                 self.ax = self.fig.add_subplot(gs[0], projection='3d')
-                self.vel_ax = self.fig.add_subplot(gs[1])
-                self.orient_ax = self.fig.add_subplot(gs[2])
-            elif self.show_velocity:
-                # Only velocity chart
+                
+                # Determine which two charts to show
+                chart_idx = 1
+                if self.show_velocity:
+                    self.vel_ax = self.fig.add_subplot(gs[chart_idx])
+                    chart_idx += 1
+                else:
+                    self.vel_ax = None
+                    
+                if self.show_orientation:
+                    self.orient_ax = self.fig.add_subplot(gs[chart_idx])
+                    chart_idx += 1
+                else:
+                    self.orient_ax = None
+                    
+                if self.show_commands:
+                    self.cmd_ax = self.fig.add_subplot(gs[chart_idx])
+                    chart_idx += 1
+                else:
+                    self.cmd_ax = None
+            elif charts_enabled == 1:
+                # One chart
                 self.fig = plt.figure(figsize=(16, 12))
                 gs = self.fig.add_gridspec(2, 1, height_ratios=[2, 1])
                 self.ax = self.fig.add_subplot(gs[0], projection='3d')
-                self.vel_ax = self.fig.add_subplot(gs[1])
-                self.orient_ax = None
-            elif self.show_orientation:
-                # Only orientation chart
-                self.fig = plt.figure(figsize=(16, 12))
-                gs = self.fig.add_gridspec(2, 1, height_ratios=[2, 1])
-                self.ax = self.fig.add_subplot(gs[0], projection='3d')
-                self.vel_ax = None
-                self.orient_ax = self.fig.add_subplot(gs[1])
+                
+                if self.show_velocity:
+                    self.vel_ax = self.fig.add_subplot(gs[1])
+                    self.orient_ax = None
+                    self.cmd_ax = None
+                elif self.show_orientation:
+                    self.vel_ax = None
+                    self.orient_ax = self.fig.add_subplot(gs[1])
+                    self.cmd_ax = None
+                elif self.show_commands:
+                    self.vel_ax = None
+                    self.orient_ax = None
+                    self.cmd_ax = self.fig.add_subplot(gs[1])
             else:
                 # No charts, just position
                 self.fig = plt.figure(figsize=(12, 10))
                 self.ax = self.fig.add_subplot(111, projection='3d')
                 self.vel_ax = None
                 self.orient_ax = None
+                self.cmd_ax = None
             
             # Set fixed axis limits based on workspace boundaries
             self.ax.set_xlim(config.POSITION_LIMITS['x_min'], config.POSITION_LIMITS['x_max'])
@@ -199,6 +236,13 @@ class RealTimePlotter:
                 self.orient_ax.set_ylabel('Orientation (rad)')
                 self.orient_ax.set_title('Orientation Tracking')
                 self.orient_ax.grid(True, alpha=0.3)
+            
+            # Setup commands subplot only if enabled
+            if self.show_commands and self.cmd_ax is not None:
+                self.cmd_ax.set_xlabel('Time (s)')
+                self.cmd_ax.set_ylabel('Command Velocity (m/s or rad/s)')
+                self.cmd_ax.set_title('Commands Sent to KUKA')
+                self.cmd_ax.grid(True, alpha=0.3)
             
             # Add workspace boundary visualization
             self._plot_workspace_boundaries()
@@ -241,6 +285,11 @@ class RealTimePlotter:
             self.buttons['position_only'] = Button(pos_button_ax, 'Position Only', color='lightcoral')
             self.buttons['position_only'].on_clicked(self._toggle_position_only)
             
+            # Commands toggle button
+            cmd_button_ax = plt.axes([0.02 + 3*(button_width + button_spacing), button_y, button_width, button_height])
+            self.buttons['commands'] = Button(cmd_button_ax, 'Commands', color='lightyellow')
+            self.buttons['commands'].on_clicked(self._toggle_commands)
+            
             # Update button colors based on current state
             self._update_button_colors()
             
@@ -268,6 +317,13 @@ class RealTimePlotter:
         self._update_button_colors()
         print(f"🎯 Position-only mode: {'ON' if self.show_position_only else 'OFF'}")
     
+    def _toggle_commands(self, event):
+        """Toggle commands chart visibility."""
+        self.show_commands = not self.show_commands
+        self.layout_changed = True
+        self._update_button_colors()
+        print(f"📤 Commands chart: {'ON' if self.show_commands else 'OFF'}")
+    
     def _update_button_colors(self):
         """Update button colors to reflect current state."""
         try:
@@ -294,6 +350,14 @@ class RealTimePlotter:
             else:
                 self.buttons['position_only'].color = 'lightgray'
                 self.buttons['position_only'].label.set_text('Position Only')
+            
+            # Commands button
+            if self.show_commands:
+                self.buttons['commands'].color = 'lightyellow'
+                self.buttons['commands'].label.set_text('Commands ✓')
+            else:
+                self.buttons['commands'].color = 'lightgray'
+                self.buttons['commands'].label.set_text('Commands')
             
             # Redraw buttons
             for button in self.buttons.values():
@@ -528,6 +592,95 @@ class RealTimePlotter:
         except Exception as e:
             print(f"⚠️  Orientation plot update failed: {e}")
     
+    def _update_commands_plot(self, command: np.ndarray):
+        """Update the commands subplot with new command data."""
+        try:
+            import matplotlib.pyplot as plt
+            import numpy as np
+            import time
+            
+            if self.cmd_ax is None:
+                return
+            
+            # Get current time for x-axis
+            current_time = time.time()
+            
+            # Store command data for plotting
+            self.command_lines['vx'].append({
+                'time': current_time,
+                'value': command[0]
+            })
+            self.command_lines['vy'].append({
+                'time': current_time,
+                'value': command[1]
+            })
+            self.command_lines['vz'].append({
+                'time': current_time,
+                'value': command[2]
+            })
+            self.command_lines['wx'].append({
+                'time': current_time,
+                'value': command[3]
+            })
+            self.command_lines['wy'].append({
+                'time': current_time,
+                'value': command[4]
+            })
+            self.command_lines['wz'].append({
+                'time': current_time,
+                'value': command[5]
+            })
+            
+            # Keep only last 100 points to avoid memory issues
+            max_points = 100
+            for key in self.command_lines:
+                if len(self.command_lines[key]) > max_points:
+                    self.command_lines[key] = self.command_lines[key][-max_points:]
+            
+            # Clear commands subplot
+            self.cmd_ax.clear()
+            
+            # Extract data for plotting
+            times = [point['time'] for point in self.command_lines['vx']]
+            if times:
+                # Normalize time to start from 0
+                start_time = times[0]
+                times_normalized = [t - start_time for t in times]
+                
+                # Plot command velocities
+                vx = [point['value'] for point in self.command_lines['vx']]
+                vy = [point['value'] for point in self.command_lines['vy']]
+                vz = [point['value'] for point in self.command_lines['vz']]
+                wx = [point['value'] for point in self.command_lines['wx']]
+                wy = [point['value'] for point in self.command_lines['wy']]
+                wz = [point['value'] for point in self.command_lines['wz']]
+                
+                # Plot XYZ velocities (only if enabled)
+                if self.show_vx:
+                    self.cmd_ax.plot(times_normalized, vx, 'r-', label='Vx', linewidth=1)
+                if self.show_vy:
+                    self.cmd_ax.plot(times_normalized, vy, 'g-', label='Vy', linewidth=1)
+                if self.show_vz:
+                    self.cmd_ax.plot(times_normalized, vz, 'b-', label='Vz', linewidth=1)
+                
+                # Plot angular velocities (only if enabled)
+                if self.show_wx:
+                    self.cmd_ax.plot(times_normalized, wx, 'r:', label='ωx', linewidth=1)
+                if self.show_wy:
+                    self.cmd_ax.plot(times_normalized, wy, 'g:', label='ωy', linewidth=1)
+                if self.show_wz:
+                    self.cmd_ax.plot(times_normalized, wz, 'b:', label='ωz', linewidth=1)
+            
+            # Setup commands subplot
+            self.cmd_ax.set_xlabel('Time (s)')
+            self.cmd_ax.set_ylabel('Command Velocity (m/s or rad/s)')
+            self.cmd_ax.set_title('Commands Sent to KUKA')
+            self.cmd_ax.grid(True, alpha=0.3)
+            self.cmd_ax.legend(loc='upper right', fontsize=8)
+            
+        except Exception as e:
+            print(f"⚠️  Commands plot update failed: {e}")
+    
     def _update_layout(self):
         """Update the plot layout based on current visibility settings."""
         try:
@@ -538,29 +691,63 @@ class RealTimePlotter:
             self.fig.clear()
             
             # Recreate subplots based on current settings
-            if self.show_velocity and self.show_orientation:
-                # Both velocity and orientation charts
+            # Determine layout based on which charts are enabled
+            charts_enabled = sum([self.show_velocity, self.show_orientation, self.show_commands])
+            
+            if charts_enabled == 3:
+                # All three charts
+                gs = self.fig.add_gridspec(4, 1, height_ratios=[2, 1, 1, 1])
+                self.ax = self.fig.add_subplot(gs[0], projection='3d')
+                self.vel_ax = self.fig.add_subplot(gs[1]) if self.show_velocity else None
+                self.orient_ax = self.fig.add_subplot(gs[2]) if self.show_orientation else None
+                self.cmd_ax = self.fig.add_subplot(gs[3]) if self.show_commands else None
+            elif charts_enabled == 2:
+                # Two charts
                 gs = self.fig.add_gridspec(3, 1, height_ratios=[2, 1, 1])
                 self.ax = self.fig.add_subplot(gs[0], projection='3d')
-                self.vel_ax = self.fig.add_subplot(gs[1])
-                self.orient_ax = self.fig.add_subplot(gs[2])
-            elif self.show_velocity:
-                # Only velocity chart
+                
+                # Determine which two charts to show
+                chart_idx = 1
+                if self.show_velocity:
+                    self.vel_ax = self.fig.add_subplot(gs[chart_idx])
+                    chart_idx += 1
+                else:
+                    self.vel_ax = None
+                    
+                if self.show_orientation:
+                    self.orient_ax = self.fig.add_subplot(gs[chart_idx])
+                    chart_idx += 1
+                else:
+                    self.orient_ax = None
+                    
+                if self.show_commands:
+                    self.cmd_ax = self.fig.add_subplot(gs[chart_idx])
+                    chart_idx += 1
+                else:
+                    self.cmd_ax = None
+            elif charts_enabled == 1:
+                # One chart
                 gs = self.fig.add_gridspec(2, 1, height_ratios=[2, 1])
                 self.ax = self.fig.add_subplot(gs[0], projection='3d')
-                self.vel_ax = self.fig.add_subplot(gs[1])
-                self.orient_ax = None
-            elif self.show_orientation:
-                # Only orientation chart
-                gs = self.fig.add_gridspec(2, 1, height_ratios=[2, 1])
-                self.ax = self.fig.add_subplot(gs[0], projection='3d')
-                self.vel_ax = None
-                self.orient_ax = self.fig.add_subplot(gs[1])
+                
+                if self.show_velocity:
+                    self.vel_ax = self.fig.add_subplot(gs[1])
+                    self.orient_ax = None
+                    self.cmd_ax = None
+                elif self.show_orientation:
+                    self.vel_ax = None
+                    self.orient_ax = self.fig.add_subplot(gs[1])
+                    self.cmd_ax = None
+                elif self.show_commands:
+                    self.vel_ax = None
+                    self.orient_ax = None
+                    self.cmd_ax = self.fig.add_subplot(gs[1])
             else:
                 # No charts, just position
                 self.ax = self.fig.add_subplot(111, projection='3d')
                 self.vel_ax = None
                 self.orient_ax = None
+                self.cmd_ax = None
             
             # Reset fixed axis limits
             self.ax.set_xlim(config.POSITION_LIMITS['x_min'], config.POSITION_LIMITS['x_max'])
@@ -586,6 +773,12 @@ class RealTimePlotter:
                 self.orient_ax.set_title('Orientation Tracking')
                 self.orient_ax.grid(True, alpha=0.3)
             
+            # Setup commands subplot only if enabled
+            if self.show_commands and self.cmd_ax is not None:
+                self.cmd_ax.set_xlabel('Time (s)')
+                self.cmd_ax.set_title('Commands Sent to KUKA')
+                self.cmd_ax.grid(True, alpha=0.3)
+            
             # Re-add workspace boundaries
             self._plot_workspace_boundaries()
             
@@ -598,7 +791,8 @@ class RealTimePlotter:
     def update_plot(self, desired_pos: np.ndarray, actual_pos: np.ndarray, 
                    desired_vel: np.ndarray = None, actual_vel: np.ndarray = None,
                    trajectory_points: List[np.ndarray] = None,
-                   desired_orientation: np.ndarray = None, actual_orientation: np.ndarray = None):
+                   desired_orientation: np.ndarray = None, actual_orientation: np.ndarray = None,
+                   command: np.ndarray = None):
         """Update the plot with new data while maintaining fixed view."""
         try:
             import matplotlib.pyplot as plt
@@ -744,6 +938,10 @@ class RealTimePlotter:
             # Update orientation subplot
             if self.orient_ax is not None and desired_orientation is not None and actual_orientation is not None:
                 self._update_orientation_plot(desired_orientation, actual_orientation)
+            
+            # Update commands subplot
+            if self.cmd_ax is not None and command is not None:
+                self._update_commands_plot(command)
             
             plt.draw()
             plt.pause(0.01)
