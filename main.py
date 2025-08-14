@@ -19,135 +19,50 @@ from interface.kuka_interface import KUKAInterface, MockKUKAInterface
 from utils.logger import DataLogger, RealTimePlotter
 
 
-def create_trajectory(trajectory_type: str, **kwargs) -> Trajectory:
-    """Create trajectory based on type and parameters."""
+def create_trajectory(**kwargs) -> Trajectory:
+    """Create realistic KUKA movement trajectory."""
     
-    # Get speed limit if provided
-    speed_limit = kwargs.get('speed_limit', None)
+    # Extract parameters for realistic trajectory
+    waypoints = kwargs.get('waypoints', [])
+    num_points = kwargs.get('num_points', 200)
+    return_home = kwargs.get('return_home', True)
+    num_waypoints = kwargs.get('num_waypoints', 5)
+    roughness = kwargs.get('roughness', 0.0)
+    speed_factor = kwargs.get('speed_factor', 1.0)
+    speed_limit = kwargs.get('speed_limit', 0.1)
+    orientation_change_interval = kwargs.get('orientation_change_interval', 0)
     
-    if trajectory_type == "line":
-        start_pos = kwargs.get('start_pos', [0.0, 0.0, 0.0])
-        end_pos = kwargs.get('end_pos', [0.2, 0.0, 0.0])
-        duration = kwargs.get('duration', 5.0)
-        return TrajectoryGenerator.line_trajectory(start_pos, end_pos, duration, speed_limit=speed_limit)
+    # Get dual limits if available - these should override the regular speed_limit
+    desired_speed_limit = kwargs.get('desired_speed_limit', None)
+    desired_accel_limit = kwargs.get('desired_accel_limit', None)
     
-    elif trajectory_type == "circle":
-        center = kwargs.get('center', config.HOME_POSITION)  # Home position
-        radius = kwargs.get('radius', 0.02)  # Small radius for safety
-        duration = kwargs.get('duration', 10.0)
-        return TrajectoryGenerator.circle_trajectory(center, radius, duration, speed_limit=speed_limit)
-    
-    elif trajectory_type == "square":
-        center = kwargs.get('center', config.HOME_POSITION)  # Home position
-        side_length = kwargs.get('side_length', 0.04)  # Small square for safety
-        duration = kwargs.get('duration', 15.0)
-        return TrajectoryGenerator.square_trajectory(center, side_length, duration)
-    
-    elif trajectory_type == "infinity":
-        center = kwargs.get('center', config.HOME_POSITION)  # Home position
-        width = kwargs.get('width', 0.06)  # Width of infinity shape
-        height = kwargs.get('height', 0.04)  # Height of infinity shape
-        duration = kwargs.get('duration', 20.0)
-        return TrajectoryGenerator.infinity_trajectory(center, width, height, duration)
-    
-    elif trajectory_type == "cube":
-        duration = kwargs.get('duration', 30.0)  # Longer duration for 10 waypoints
-        return TrajectoryGenerator.cube_corners_trajectory(duration)
-    
-    elif trajectory_type == "dvd":
-        duration = kwargs.get('duration', 20.0)  # DVD bouncing duration
-        speed = kwargs.get('speed', 0.1)  # Bouncing speed
-        return TrajectoryGenerator.dvd_bounce_trajectory(duration, speed)
-    
-    elif trajectory_type == "orientation":
-        duration = kwargs.get('duration', 10.0)  # Orientation test duration
-        return TrajectoryGenerator.orientation_test_trajectory(duration)
-    
-    elif trajectory_type == "ry_test":
-        duration = kwargs.get('duration', 5.0)  # ry test duration
-        return TrajectoryGenerator.ry_test_trajectory(duration)
-    
-    elif trajectory_type == "rx_test":
-        duration = kwargs.get('duration', 5.0)  # rx test duration
-        return TrajectoryGenerator.rx_test_trajectory(duration)
-    
-    elif trajectory_type == "orientation_circle":
-        duration = kwargs.get('duration', 10.0)  # orientation circle duration
-        return TrajectoryGenerator.orientation_circle_trajectory(duration)
-    
-    elif trajectory_type == "rz_test":
-        duration = kwargs.get('duration', 10.0)  # rz test duration
-        return TrajectoryGenerator.rz_test_trajectory(duration)
-    
-    elif trajectory_type == "realistic":
-        waypoints = kwargs.get('waypoints', [])
-        acceleration_profile = kwargs.get('acceleration_profile', 'smooth')
-        num_points = kwargs.get('num_points', 200)
-        return_home = kwargs.get('return_home', True)
-        num_waypoints = kwargs.get('num_waypoints', 5)
-        roughness = kwargs.get('roughness', 0.0)
-        speed_factor = kwargs.get('speed_factor', 1.0)
-        speed_limit = kwargs.get('speed_limit', 0.1)
-        orientation_change_interval = kwargs.get('orientation_change_interval', 0)
-        
-        # Get dual limits if available - these should override the regular speed_limit
-        desired_speed_limit = kwargs.get('desired_speed_limit', None)
-        desired_accel_limit = kwargs.get('desired_accel_limit', None)
-        
-        # If dual limits are enabled, use desired_speed_limit for trajectory planning
-        if desired_speed_limit is not None:
-            # Use desired speed limit for trajectory planning (conservative)
-            planning_speed_limit = desired_speed_limit
-        else:
-            # Fall back to regular speed_limit
-            planning_speed_limit = speed_limit
-        
-        print(f"🔍 DEBUG: Passing to realistic_kuka_movement:")
-        print(f"   speed_limit parameter: {planning_speed_limit:.3f} m/s")
-        if desired_speed_limit is not None:
-            print(f"   desired_speed_limit parameter: {desired_speed_limit:.3f} m/s")
-        else:
-            print(f"   desired_speed_limit parameter: None")
-        
-        return TrajectoryGenerator.realistic_kuka_movement(
-            waypoints, acceleration_profile, num_points, return_home,
-            num_waypoints, roughness, speed_factor, planning_speed_limit, orientation_change_interval,
-            desired_speed_limit, desired_accel_limit
-        )
-    
+    # If dual limits are enabled, use desired_speed_limit for trajectory planning
+    if desired_speed_limit is not None:
+        # Use desired speed limit for trajectory planning (conservative)
+        planning_speed_limit = desired_speed_limit
     else:
-        raise ValueError(f"Unknown trajectory type: {trajectory_type}")
+        # Fall back to regular speed_limit
+        planning_speed_limit = speed_limit
+    
+    print(f"🔍 DEBUG: Passing to realistic_kuka_movement:")
+    print(f"   speed_limit parameter: {planning_speed_limit:.3f} m/s")
+    if desired_speed_limit is not None:
+        print(f"   desired_speed_limit parameter: {desired_speed_limit:.3f} m/s")
+    else:
+        print(f"   desired_speed_limit parameter: None")
+    
+    return TrajectoryGenerator.realistic_kuka_movement(
+        waypoints, num_points, return_home,
+        num_waypoints, roughness, speed_factor, planning_speed_limit, orientation_change_interval,
+        desired_speed_limit, desired_accel_limit
+    )
 
 
 def main():
     """Main function."""
-    parser = argparse.ArgumentParser(description="KUKA Motion Control System")
-    parser.add_argument("--trajectory", "-t", default="circle", 
-                       choices=["line", "circle", "square", "infinity", "cube", "dvd", "orientation", "ry_test", "rx_test", "orientation_circle", "rz_test", "realistic"],
-                       help="Trajectory type to execute")
+    parser = argparse.ArgumentParser(description="KUKA Motion Control System - Realistic Trajectories Only")
     parser.add_argument("--mock", "-m", action="store_true",
                        help="Use mock KUKA interface for testing")
-    parser.add_argument("--duration", "-d", type=float, default=None,
-                       help="Override trajectory duration")
-    parser.add_argument("--radius", "-r", type=float, default=0.02,
-                       help="Circle radius (for circle trajectory)")
-    parser.add_argument("--side-length", "-s", type=float, default=0.04,
-                       help="Square side length (for square trajectory)")
-    parser.add_argument("--width", "-w", type=float, default=0.06,
-                       help="Infinity shape width (for infinity trajectory)")
-    parser.add_argument("--height", "-ht", type=float, default=0.04,
-                       help="Infinity shape height (for infinity trajectory)")
-    parser.add_argument("--speed", type=float, default=0.1,
-                       help="Movement speed in m/s (for DVD trajectory)")
-    parser.add_argument("--start-pos", nargs=3, type=float, 
-                       default=config.HOME_POSITION,
-                       help="Start position [x y z] (for line trajectory)")
-    parser.add_argument("--end-pos", nargs=3, type=float,
-                       default=[config.HOME_POSITION[0] + 0.02, config.HOME_POSITION[1], config.HOME_POSITION[2]],  # Home + 0.02m in X
-                       help="End position [x y z] (for line trajectory)")
-    parser.add_argument("--center", nargs=3, type=float,
-                       default=config.HOME_POSITION,
-                       help="Center position [x y z] (for circle/square/infinity)")
     parser.add_argument("--no-logging", action="store_true",
                        help="Disable data logging")
     parser.add_argument("--no-plotting", action="store_true",
@@ -164,8 +79,7 @@ def main():
                        help="Test KUKA connection only")
     parser.add_argument("--waypoints", nargs='+', type=float, 
                        help="Waypoints for realistic trajectory (x1 y1 z1 x2 y2 z2 ...)")
-    parser.add_argument("--acceleration-profile", choices=["smooth", "ultra_smooth", "jerky", "stop_go"], 
-                       default="smooth", help="Acceleration profile for realistic trajectory")
+
     parser.add_argument("--num-points", type=int, default=200,
                        help="Number of trajectory points to generate")
     parser.add_argument("--no-return-home", action="store_true",
@@ -181,13 +95,19 @@ def main():
     parser.add_argument("--orientation-change-interval", type=int, default=0,
                        help="Change rx/ry orientation every N waypoints (0 = no change)")
     
-    # Command smoothing parameters
-    parser.add_argument("--smooth-commands", action="store_true",
-                       help="Enable command smoothing for smoother acceleration")
-    parser.add_argument("--filter-alpha", type=float, default=0.3,
-                       help="Command smoothing factor (0.1 = very smooth, 0.9 = less smooth)")
-    parser.add_argument("--max-accel-change", type=float, default=0.05,
-                       help="Maximum acceleration change per step (m/s²)")
+    # PID control parameters
+    parser.add_argument("--kp-pos", nargs=3, type=float, 
+                       help="Position control proportional gains [x y z]")
+    parser.add_argument("--ki-pos", nargs=3, type=float, 
+                       help="Position control integral gains [x y z]")
+    parser.add_argument("--kd-pos", nargs=3, type=float, 
+                       help="Position control derivative gains [x y z]")
+    parser.add_argument("--kp-orient", nargs=3, type=float, 
+                       help="Orientation control proportional gains [rx ry rz]")
+    parser.add_argument("--ki-orient", nargs=3, type=float, 
+                       help="Orientation control integral gains [rx ry rz]")
+    parser.add_argument("--kd-orient", nargs=3, type=float, 
+                       help="Orientation control derivative gains [rx ry rz]")
     
     # Dual limits control
     parser.add_argument("--use-dual-limits", action="store_true",
@@ -242,14 +162,23 @@ def main():
         if hasattr(args, 'speed_limit'):
             trajectory_kwargs['speed_limit'] = args.speed_limit
     
-    # Add command smoothing parameters
-    if args.smooth_commands:
-        trajectory_kwargs['smooth_commands'] = True
-        trajectory_kwargs['filter_alpha'] = args.filter_alpha
-        trajectory_kwargs['max_accel_change'] = args.max_accel_change
+    # Add PID control parameters
+    pid_gains = {}
+    if args.kp_pos:
+        pid_gains['kp_pos'] = np.array(args.kp_pos)
+    if args.ki_pos:
+        pid_gains['ki_pos'] = np.array(args.ki_pos)
+    if args.kd_pos:
+        pid_gains['kd_pos'] = np.array(args.kd_pos)
+    if args.kp_orient:
+        pid_gains['kp_orient'] = np.array(args.kp_orient)
+    if args.ki_orient:
+        pid_gains['ki_orient'] = np.array(args.ki_orient)
+    if args.kd_orient:
+        pid_gains['kd_orient'] = np.array(args.kd_orient)
     
-    print("🤖 KUKA Motion Control System")
-    print("=" * 40)
+    print("🤖 KUKA Motion Control System - Realistic Trajectories")
+    print("=" * 50)
     
     # Show dual limits info if enabled
     if args.use_dual_limits:
@@ -282,79 +211,49 @@ def main():
         return
     
     # Create trajectory
-    print(f"📐 Creating {args.trajectory} trajectory...")
-    
-    # Set default duration if not provided
-    if args.duration is None:
-        if args.trajectory == "line":
-            default_duration = 5.0
-        elif args.trajectory == "infinity":
-            default_duration = 20.0
-        elif args.trajectory == "dvd":
-            default_duration = 20.0
-        elif args.trajectory == "ry_test":
-            default_duration = 5.0
-        else:
-            default_duration = 10.0
-    else:
-        default_duration = args.duration
-    
-        trajectory_kwargs = {
-        'center': args.center,
-        'radius': args.radius,
-        'side_length': args.side_length,
-        'width': args.width,
-        'height': args.height,
-        'speed': args.speed,
-        'start_pos': args.start_pos,
-        'end_pos': args.end_pos,
-        'duration': default_duration
-    }
+    print(f"📐 Creating realistic trajectory...")
     
     # Handle realistic trajectory parameters
-    if args.trajectory == "realistic":
-        print(f"🔍 DEBUG: Realistic trajectory kwargs:")
-        print(f"   trajectory_kwargs['speed_limit']: {trajectory_kwargs.get('speed_limit')}")
-        print(f"   trajectory_kwargs['desired_speed_limit']: {trajectory_kwargs.get('desired_speed_limit')}")
-        print(f"   trajectory_kwargs['desired_accel_limit']: {trajectory_kwargs.get('desired_accel_limit')}")
-        
-        if args.waypoints:
-            # Convert waypoints from flat list to list of [x, y, z] coordinates
-            waypoints = []
-            for i in range(0, len(args.waypoints), 3):
-                if i + 2 < len(args.waypoints):
-                    waypoints.append([args.waypoints[i], args.waypoints[i+1], args.waypoints[i+2]])
-            
-            trajectory_kwargs.update({
-                'waypoints': waypoints,
-                'acceleration_profile': args.acceleration_profile,
-                'num_points': args.num_points,
-                'return_home': not args.no_return_home,
-                'roughness': args.roughness,
-                'speed_factor': args.speed_factor,
-                'orientation_change_interval': args.orientation_change_interval,
-                # Note: speed_limit is already set by dual limits logic above
-                'desired_speed_limit': trajectory_kwargs.get('desired_speed_limit'),
-                'desired_accel_limit': trajectory_kwargs.get('desired_accel_limit')
-            })
-        else:
-            # Generate random waypoints
-            trajectory_kwargs.update({
-                'waypoints': None,  # Will generate random waypoints
-                'acceleration_profile': args.acceleration_profile,
-                'num_points': args.num_points,
-                'return_home': not args.no_return_home,
-                'num_waypoints': args.num_waypoints,
-                'roughness': args.roughness,
-                'speed_factor': args.speed_factor,
-                'orientation_change_interval': args.orientation_change_interval,
-                # Note: speed_limit is already set by dual limits logic above
-                'desired_speed_limit': trajectory_kwargs.get('desired_speed_limit'),
-                'desired_accel_limit': trajectory_kwargs.get('desired_accel_limit')
-            })
+    print(f"🔍 DEBUG: Realistic trajectory kwargs:")
+    print(f"   trajectory_kwargs['speed_limit']: {trajectory_kwargs.get('speed_limit')}")
+    print(f"   trajectory_kwargs['desired_speed_limit']: {trajectory_kwargs.get('desired_speed_limit')}")
+    print(f"   trajectory_kwargs['desired_accel_limit']: {trajectory_kwargs.get('desired_accel_limit')}")
     
-    trajectory = create_trajectory(args.trajectory, **trajectory_kwargs)
-    print(f"✅ Trajectory created: {args.trajectory}, duration: {trajectory.duration:.1f}s")
+    if args.waypoints:
+        # Convert waypoints from flat list to list of [x, y, z] coordinates
+        waypoints = []
+        for i in range(0, len(args.waypoints), 3):
+            if i + 2 < len(args.waypoints):
+                waypoints.append([args.waypoints[i], args.waypoints[i+1], args.waypoints[i+2]])
+        
+        trajectory_kwargs.update({
+            'waypoints': waypoints,
+            'num_points': args.num_points,
+            'return_home': not args.no_return_home,
+            'roughness': args.roughness,
+            'speed_factor': args.speed_factor,
+            'orientation_change_interval': args.orientation_change_interval,
+            # Note: speed_limit is already set by dual limits logic above
+            'desired_speed_limit': trajectory_kwargs.get('desired_speed_limit'),
+            'desired_accel_limit': trajectory_kwargs.get('desired_accel_limit')
+        })
+    else:
+        # Generate random waypoints
+        trajectory_kwargs.update({
+            'waypoints': None,  # Will generate random waypoints
+            'num_points': args.num_points,
+            'return_home': not args.no_return_home,
+            'num_waypoints': args.num_waypoints,
+            'roughness': args.roughness,
+            'speed_factor': args.speed_factor,
+            'orientation_change_interval': args.orientation_change_interval,
+            # Note: speed_limit is already set by dual limits logic above
+            'desired_speed_limit': trajectory_kwargs.get('desired_speed_limit'),
+            'desired_accel_limit': trajectory_kwargs.get('desired_accel_limit')
+        })
+    
+    trajectory = create_trajectory(**trajectory_kwargs)
+    print(f"✅ Trajectory created: realistic, duration: {trajectory.duration:.1f}s")
     
     # Show what limits were actually used
     if 'speed_limit' in trajectory_kwargs:
@@ -374,7 +273,7 @@ def main():
     
     if not args.no_logging and config.LOG_ENABLED:
         logger = DataLogger()
-        logger.start_logging(args.trajectory)
+        logger.start_logging("realistic")
     
     if not args.no_plotting:
         plotter = RealTimePlotter(
@@ -385,15 +284,11 @@ def main():
         )
         plotter.setup_plot()
     
-    # Create control loop with smoothing parameters and dual limits
+    # Create control loop with PID control
     control_loop = ControlLoop(
         trajectory, 
         kuka_interface,
-        smooth_commands=args.smooth_commands,
-        filter_alpha=args.filter_alpha,
-        max_accel_change=args.max_accel_change,
-        actual_speed_limit=trajectory_kwargs.get('actual_speed_limit'),
-        actual_accel_limit=trajectory_kwargs.get('actual_accel_limit')
+        pid_gains=pid_gains
     )
     
     try:

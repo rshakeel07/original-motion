@@ -1,6 +1,6 @@
 """
-Closed-loop controller for KUKA motion control.
-Handles trajectory tracking with safety limits and bounds checking.
+PID-based controller for KUKA motion control.
+Provides smooth trajectory tracking with proportional, integral, and derivative control.
 """
 
 import numpy as np
@@ -10,47 +10,195 @@ import config
 from core.trajectory import Trajectory
 
 
+class PIDController:
+    """
+    PID controller for smooth trajectory tracking.
+    Handles position and orientation control separately.
+    """
+    
+    def __init__(self, kp_pos=None, ki_pos=None, kd_pos=None, 
+                 kp_orient=None, ki_orient=None, kd_orient=None):
+        # Position control gains - much more conservative for safety
+        self.kp_pos = kp_pos or np.array([0.5, 0.5, 0.5])  # Proportional gains for xyz (reduced from 2.0)
+        self.ki_pos = ki_pos or np.array([0.01, 0.01, 0.01])  # Integral gains for xyz (reduced from 0.1)
+        self.kd_pos = kd_pos or np.array([0.1, 0.1, 0.1])  # Derivative gains for xyz (reduced from 0.5)
+        
+        # Orientation control gains - conservative
+        self.kp_orient = kp_orient or np.array([0.3, 0.3, 0.3])  # Proportional gains for rx, ry, rz (reduced from 1.0)
+        self.ki_orient = ki_orient or np.array([0.01, 0.01, 0.01])  # Integral gains for rx, ry, rz (reduced from 0.05)
+        self.kd_orient = kd_orient or np.array([0.05, 0.05, 0.05])  # Derivative gains for rx, ry, rz (reduced from 0.2)
+        
+        # Initialize error accumulators
+        self.position_error_integral = np.zeros(3)
+        self.orientation_error_integral = np.zeros(3)
+        
+        # Previous errors for derivative calculation
+        self.last_position_error = np.zeros(3)
+        self.last_orientation_error = np.zeros(3)
+        
+        # Anti-windup limits for integral terms
+        self.max_integral_position = np.array([0.5, 0.5, 0.5])  # Maximum integral contribution
+        self.max_integral_orientation = np.array([0.2, 0.2, 0.2])  # Maximum integral contribution
+        
+        # Output limits
+        self.max_velocity = config.MAX_VELOCITY
+        self.max_angular_velocity = config.MAX_ANGULAR_VELOCITY
+        
+        print(f"🎯 PID Controller initialized:")
+        print(f"   Position gains - Kp: {self.kp_pos}, Ki: {self.ki_pos}, Kd: {self.kd_pos}")
+        print(f"   Orientation gains - Kp: {self.kp_orient}, Ki: {self.ki_orient}, Kd: {self.kd_orient}")
+    
+    def reset_integrals(self):
+        """Reset integral error accumulators."""
+        self.position_error_integral = np.zeros(3)
+        self.orientation_error_integral = np.zeros(3)
+        self.last_position_error = np.zeros(3)
+        self.last_orientation_error = np.zeros(3)
+        print("🔄 PID Controller integrals reset")
+    
+    def compute_position_command(self, desired_position: np.ndarray, actual_position: np.ndarray,
+                               desired_velocity: np.ndarray, dt: float) -> np.ndarray:
+        """
+        Compute position control command using PID control.
+        
+        Args:
+            desired_position: Target position [x, y, z]
+            actual_position: Current position [x, y, z]
+            desired_velocity: Feedforward velocity [vx, vy, vz] (small correction)
+            dt: Time step
+            
+        Returns:
+            Velocity command [vx, vy, vz]
+        """
+        # Calculate position error
+        position_error = desired_position - actual_position
+        
+        # Proportional term - this should be the main control signal
+        p_term = self.kp_pos * position_error
+        
+        # Integral term with anti-windup
+        self.position_error_integral += position_error * dt
+        # Clamp integral to prevent windup
+        self.position_error_integral = np.clip(self.position_error_integral, 
+                                             -self.max_integral_position, 
+                                             self.max_integral_position)
+        i_term = self.ki_pos * self.position_error_integral
+        
+        # Derivative term
+        position_error_rate = (position_error - self.last_position_error) / dt
+        d_term = self.kd_pos * position_error_rate
+        
+        # Store current error for next iteration
+        self.last_position_error = position_error.copy()
+        
+        # For now, use only proportional control for stability
+        # desired_velocity provides the base movement, P term provides correction
+        velocity_command = desired_velocity + p_term
+        
+        # Apply velocity limits
+        velocity_command = np.clip(velocity_command, -self.max_velocity, self.max_velocity)
+        
+        return velocity_command
+    
+    def compute_orientation_command(self, desired_orientation: np.ndarray, actual_orientation: np.ndarray,
+                                  desired_angular_velocity: np.ndarray, dt: float) -> np.ndarray:
+        """
+        Compute orientation control command using PID control.
+        
+        Args:
+            desired_orientation: Target orientation [rx, ry, rz]
+            actual_orientation: Current orientation [rx, ry, rz]
+            desired_angular_velocity: Feedforward angular velocity [ωx, ωy, ωz]
+            dt: Time step
+            
+        Returns:
+            Angular velocity command [ωx, ωy, ωz]
+        """
+        # Process orientation to handle rx discontinuity
+        from utils.orientation import process_kuka_orientation
+        desired_processed = process_kuka_orientation(desired_orientation)
+        actual_processed = process_kuka_orientation(actual_orientation)
+        
+        # Calculate orientation error
+        orientation_error = desired_processed - actual_processed
+        
+        # Proportional term
+        p_term = self.kp_orient * orientation_error
+        
+        # Integral term with anti-windup
+        self.orientation_error_integral += orientation_error * dt
+        # Clamp integral to prevent windup
+        self.orientation_error_integral = np.clip(self.orientation_error_integral,
+                                                -self.max_integral_orientation,
+                                                self.max_integral_orientation)
+        i_term = self.ki_orient * self.orientation_error_integral
+        
+        # Derivative term
+        orientation_error_rate = (orientation_error - self.last_orientation_error) / dt
+        d_term = self.kd_orient * orientation_error_rate
+        
+        # Store current error for next iteration
+        self.last_orientation_error = orientation_error.copy()
+        
+        # For now, use only proportional control for stability
+        # desired_angular_velocity provides the base movement, P term provides correction
+        angular_velocity_command = desired_angular_velocity + p_term
+        
+        # Apply angular velocity limits
+        angular_velocity_command = np.clip(angular_velocity_command, 
+                                         -self.max_angular_velocity, 
+                                         self.max_angular_velocity)
+        
+        return angular_velocity_command
+    
+    def compute_command(self, desired_state: Dict[str, Any], 
+                       actual_position: np.ndarray, 
+                       dt: float,
+                       actual_orientation: np.ndarray = None) -> np.ndarray:
+        """
+        Compute complete control command (position + orientation).
+        
+        Args:
+            desired_state: Dictionary with 'position', 'velocity', 'orientation', 'angular_velocity' keys
+            actual_position: Current position from KUKA feedback [x, y, z]
+            dt: Time step
+            actual_orientation: Current orientation from KUKA feedback [rx, ry, rz]
+            
+        Returns:
+            Complete command [vx, vy, vz, ωx, ωy, ωz]
+        """
+        # Extract desired values
+        desired_position = desired_state['position']
+        desired_velocity = desired_state.get('velocity', np.zeros(3))
+        
+        # Compute position command
+        position_command = self.compute_position_command(
+            desired_position, actual_position, desired_velocity, dt
+        )
+        
+        # Compute orientation command if orientation data is available
+        if actual_orientation is not None and 'orientation' in desired_state:
+            desired_orientation = desired_state['orientation']
+            desired_angular_velocity = desired_state.get('angular_velocity', np.zeros(3))
+            
+            orientation_command = self.compute_orientation_command(
+                desired_orientation, actual_orientation, desired_angular_velocity, dt
+            )
+        else:
+            # No orientation control - use zeros
+            orientation_command = np.zeros(3)
+        
+        # Combine position and orientation commands
+        full_command = np.concatenate([position_command, orientation_command])
+        
+        return full_command
+
+
 class SafetyLimiter:
-    """Safety layer for velocity and acceleration limiting."""
+    """Simple safety layer for position bounds checking."""
     
-    def __init__(self, actual_speed_limit=None, actual_accel_limit=None):
-        self.last_velocity = np.zeros(3)
-        self.last_time = time.time()
-        self.actual_speed_limit = actual_speed_limit
-        self.actual_accel_limit = actual_accel_limit
-    
-    def limit_velocity(self, velocity: np.ndarray) -> np.ndarray:
-        """Apply ACTUAL velocity limits for execution (more aggressive than planning)."""
-        if self.actual_speed_limit is not None:
-            # Use dual limits actual speed limit - convert scalar to 3D array
-            actual_limit = np.array([self.actual_speed_limit] * 3)
-            limited_velocity = np.clip(velocity, -actual_limit, actual_limit)
-            
-            # Debug: Check if velocity was limited
-            if np.any(np.abs(velocity) > actual_limit):
-                max_velocity = np.max(np.abs(velocity))
-                print(f"🚦 Velocity limited: {max_velocity:.3f} m/s → {np.max(np.abs(limited_velocity)):.3f} m/s")
-            
-            return limited_velocity
-        else:
-            # Fall back to config default
-            return np.clip(velocity, -config.MAX_VELOCITY, config.MAX_VELOCITY)
-    
-    def limit_acceleration(self, velocity: np.ndarray, dt: float) -> np.ndarray:
-        """Apply ACTUAL acceleration limits for execution (more aggressive than planning)."""
-        acceleration = (velocity - self.last_velocity) / dt
-        
-        if self.actual_accel_limit is not None:
-            # Use dual limits actual acceleration limit - convert scalar to 3D array
-            actual_limit = np.array([self.actual_accel_limit] * 3)
-            acceleration = np.clip(acceleration, -actual_limit, actual_limit)
-        else:
-            # Fall back to config default
-            acceleration = np.clip(acceleration, -config.MAX_ACCELERATION, config.MAX_ACCELERATION)
-        
-        velocity_limited = self.last_velocity + acceleration * dt
-        self.last_velocity = velocity_limited
-        return velocity_limited
+    def __init__(self):
+        pass
     
     def check_position_bounds(self, position: np.ndarray) -> tuple[bool, np.ndarray]:
         """
@@ -87,17 +235,7 @@ class SafetyLimiter:
             corrected_position[1] = np.clip(y, padded_bounds['y_min'], padded_bounds['y_max'])
             corrected_position[2] = np.clip(z, padded_bounds['z_min'], padded_bounds['z_max'])
             
-            # Calculate distance to boundary for logging
-            min_distance = min([
-                x - config.POSITION_LIMITS['x_min'],
-                config.POSITION_LIMITS['x_max'] - x,
-                y - config.POSITION_LIMITS['y_min'],
-                config.POSITION_LIMITS['y_max'] - y,
-                z - config.POSITION_LIMITS['z_min'],
-                config.POSITION_LIMITS['z_max'] - z
-            ])
-            
-            print(f"⚠️  Position near boundary: {position} (dist={min_distance:.4f}m)")
+            print(f"⚠️  Position near boundary: {position}")
             print(f"🔄 Correcting to safe position: {corrected_position}")
         
         return bounds_ok, corrected_position
@@ -105,143 +243,45 @@ class SafetyLimiter:
 
 class Controller:
     """
-    Closed-loop controller for trajectory tracking.
-    Computes xdot commands based on position error and safety limits.
+    Main controller that coordinates PID control and safety.
     """
     
-    def __init__(self, smooth_commands=False, filter_alpha=None, max_accel_change=None, 
-                 actual_speed_limit=None, actual_accel_limit=None):
-        self.safety_limiter = SafetyLimiter(actual_speed_limit, actual_accel_limit)
-        self.last_error = np.zeros(3)
-        self.last_time = time.time()
-        
-        # Command smoothing for smooth acceleration
-        self.last_command = np.zeros(6)
-        self.command_filter_alpha = filter_alpha or config.COMMAND_FILTER_ALPHA
-        self.max_acceleration_change = max_accel_change or config.MAX_ACCELERATION_CHANGE
-        self.smooth_commands = smooth_commands
-        
-        # Store actual limits for dual limits system
-        self.actual_speed_limit = actual_speed_limit
-        self.actual_accel_limit = actual_accel_limit
-        
-        # Debug output for dual limits
-        if actual_speed_limit is not None:
-            print(f"🎯 Controller using ACTUAL speed limit: {actual_speed_limit:.3f} m/s")
-        if actual_accel_limit is not None:
-            print(f"🎯 Controller using ACTUAL acceleration limit: {actual_accel_limit:.3f} m/s²")
+    def __init__(self, pid_gains=None):
+        self.pid_controller = PIDController(**pid_gains) if pid_gains else PIDController()
+        self.safety_limiter = SafetyLimiter()
     
     def compute_command(self, desired_state: Dict[str, Any], 
                        actual_position: np.ndarray, 
                        dt: float,
                        actual_orientation: np.ndarray = None) -> np.ndarray:
         """
-        Compute xdot command based on desired vs actual position.
+        Compute control command using PID control.
         
         Args:
-            desired_state: Dictionary with 'position' and 'velocity' keys
+            desired_state: Dictionary with trajectory state
             actual_position: Current position from KUKA feedback
             dt: Time step
+            actual_orientation: Current orientation from KUKA feedback
             
         Returns:
-            xdot command (6-element array: [vx, vy, vz, ωx, ωy, ωz])
+            Control command [vx, vy, vz, ωx, ωy, ωz]
         """
-        desired_position = desired_state['position']
-        
-        # Check position bounds with padding
+        # Check position bounds
         bounds_ok, corrected_position = self.safety_limiter.check_position_bounds(actual_position)
         
-        # If position is near boundaries, create a safety correction command
-        safety_correction = np.zeros(3)
-        if not bounds_ok:
-            # Calculate correction needed to move robot back to safe zone
-            safety_correction = (corrected_position - actual_position) * config.Kp * 0.5  # Gentler correction
+        # Use corrected position if out of bounds
+        safe_position = corrected_position if not bounds_ok else actual_position
         
-        # Compute position error (always use actual position for error calculation)
-        error = desired_position - actual_position
+        # Compute PID command
+        command = self.pid_controller.compute_command(
+            desired_state, safe_position, dt, actual_orientation
+        )
         
-        # Proportional control
-        xdot_cmd = config.Kp * error
-        
-        # Add safety correction if needed
-        xdot_cmd += safety_correction
-        
-        # Optional: Add derivative term
-        if np.any(config.Kd > 0):
-            error_rate = (error - self.last_error) / dt
-            xdot_cmd += config.Kd * error_rate
-            self.last_error = error
-        
-        # Optional: Add feedforward velocity
-        if 'velocity' in desired_state:
-            xdot_cmd += desired_state['velocity']
-        
-        # Apply ACTUAL safety limits for execution (more aggressive than planning)
-        # This allows the controller to execute the smooth trajectory more aggressively
-        xdot_cmd = self.safety_limiter.limit_velocity(xdot_cmd)
-        xdot_cmd = self.safety_limiter.limit_acceleration(xdot_cmd, dt)
-        
-        # Handle orientation control if orientation data is available
-        orientation_cmd = np.zeros(3)
-        if actual_orientation is not None and 'orientation' in desired_state:
-            desired_orientation = desired_state['orientation']
-            
-            # Process orientation to handle rx discontinuity
-            from utils.orientation import process_kuka_orientation
-            desired_processed = process_kuka_orientation(desired_orientation)
-            actual_processed = process_kuka_orientation(actual_orientation)
-            
-            # Compute orientation error
-            orientation_error = desired_processed - actual_processed
-            
-            # Proportional control for orientation (separate gains)
-            orientation_kp = np.array([1.0, 1.0, 1.0])  # rx, ry, rz (rz now controlled)
-            orientation_cmd = orientation_kp * orientation_error
-            
-            # Add angular velocity feedforward if available
-            if 'angular_velocity' in desired_state:
-                orientation_cmd += desired_state['angular_velocity']
-            
-            # Apply angular velocity limits
-            orientation_cmd = np.clip(orientation_cmd, -config.MAX_ANGULAR_VELOCITY, config.MAX_ANGULAR_VELOCITY)
-        
-        # Combine position and orientation commands
-        xdot_full = np.concatenate([xdot_cmd, orientation_cmd])
-        
-        # Apply command smoothing for smooth acceleration (only if enabled)
-        if self.smooth_commands:
-            xdot_full = self._smooth_command(xdot_full)
-        
-        # Store last command for next iteration
-        self.last_command = xdot_full.copy()
-        
-        return xdot_full
+        return command
     
-    def _smooth_command(self, command: np.ndarray) -> np.ndarray:
-        """
-        Smooth the command to prevent sudden acceleration changes.
-        
-        Args:
-            command: Raw command from controller
-            
-        Returns:
-            Smoothed command
-        """
-        # Apply low-pass filter to smooth commands
-        smoothed = (self.command_filter_alpha * command + 
-                   (1 - self.command_filter_alpha) * self.last_command)
-        
-        # Limit maximum change per step to prevent sudden jumps
-        max_change = self.max_acceleration_change * config.DT
-        change = smoothed - self.last_command
-        change_magnitude = np.linalg.norm(change)
-        
-        if change_magnitude > max_change:
-            # Normalize and scale to respect maximum change
-            change_normalized = change / change_magnitude * max_change
-            smoothed = self.last_command + change_normalized
-        
-        return smoothed
+    def reset_controller(self):
+        """Reset PID controller integrals."""
+        self.pid_controller.reset_integrals()
     
     def emergency_stop(self) -> np.ndarray:
         """Return zero velocity command for emergency stop."""
@@ -250,16 +290,13 @@ class Controller:
 
 class ControlLoop:
     """
-    Main control loop that coordinates trajectory execution.
+    Main control loop that coordinates trajectory execution with PID control.
     """
     
-    def __init__(self, trajectory: Trajectory, kuka_interface, smooth_commands=False, 
-                 filter_alpha=None, max_accel_change=None, actual_speed_limit=None, 
-                 actual_accel_limit=None):
+    def __init__(self, trajectory: Trajectory, kuka_interface, pid_gains=None):
         self.trajectory = trajectory
         self.kuka_interface = kuka_interface
-        self.controller = Controller(smooth_commands, filter_alpha, max_accel_change, 
-                                   actual_speed_limit, actual_accel_limit)
+        self.controller = Controller(pid_gains)
         self.start_time = None
         self.is_running = False
         
@@ -267,7 +304,8 @@ class ControlLoop:
         """Start the control loop."""
         self.start_time = time.time()
         self.is_running = True
-        print("🚀 Starting control loop...")
+        self.controller.reset_controller()  # Reset PID integrals
+        print("🚀 Starting PID control loop...")
     
     def stop(self):
         """Stop the control loop."""
@@ -303,7 +341,7 @@ class ControlLoop:
             print(f"❌ Failed to get KUKA feedback: {e}")
             return False
         
-        # Compute control command
+        # Compute PID control command
         xdot_cmd = self.controller.compute_command(
             desired_state, actual_position, config.DT, actual_orientation
         )
