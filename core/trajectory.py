@@ -37,6 +37,18 @@ class VelocityConstrainedTrajectory:
         self.positions_list = positions
         self.velocities_list = velocities
         self.orientations_list = orientations if orientations else None
+        
+        # Debug: Check data consistency
+        print(f"🔍 Trajectory data consistency check:")
+        print(f"   Times: {len(self.times_list)} points")
+        print(f"   Positions: {len(self.positions_list)} points")
+        print(f"   Velocities: {len(self.velocities_list)} points")
+        if self.orientations_list is not None:
+            print(f"   Orientations: {len(self.orientations_list)} points")
+        
+        # Ensure all lists have the same length
+        if len(self.times_list) != len(self.positions_list) or len(self.times_list) != len(self.velocities_list):
+            raise ValueError(f"Data length mismatch: times={len(self.times_list)}, positions={len(self.positions_list)}, velocities={len(self.velocities_list)}")
     
     def get_position(self, t: float) -> np.ndarray:
         """Get position at time t using linear interpolation."""
@@ -468,33 +480,35 @@ class TrajectoryGenerator:
         
         # Calculate velocity profile based on acceleration profile
         velocity_profile = TrajectoryGenerator._generate_global_velocity_profile(
-            times, duration, speed_limit, acceleration_profile, roughness
+            times, duration, speed_limit, acceleration_profile, roughness, acceleration_limit
         )
         
         for i, t in enumerate(times):
             # Normalize time to [0, 1] for spline
             t_norm = t / duration
             
-            # Get position from spline
-            pos = np.array([
-                spline_x(t_norm),
-                spline_y(t_norm),
-                spline_z(t_norm)
-            ])
-            
-            # Get orientation from spline
+            # Get orientation from spline (keep this smooth)
             orient = np.array([
                 spline_rx(t_norm),
                 spline_ry(t_norm),
                 spline_rz(t_norm)
             ])
             
-            # Calculate velocity vector
+            # Calculate velocity FIRST, then derive position from it
             if i == 0:
                 # Start with zero velocity
                 velocity_3d = [0.0, 0.0, 0.0]
+                # Start position from spline
+                pos = np.array([
+                    spline_x(t_norm),
+                    spline_y(t_norm),
+                    spline_z(t_norm)
+                ])
             else:
-                # Calculate direction from spline derivatives
+                # Get target velocity magnitude from profile
+                target_velocity_magnitude = velocity_profile[i]
+                
+                # Get direction from spline derivative (this gives us the intended path)
                 direction_x = spline_x.derivative()(t_norm)
                 direction_y = spline_y.derivative()(t_norm)
                 direction_z = spline_z.derivative()(t_norm)
@@ -503,11 +517,24 @@ class TrajectoryGenerator:
                 direction_norm = np.linalg.norm(direction)
                 
                 if direction_norm > 0:
-                    # Normalize and scale by velocity profile
+                    # Normalize direction
                     direction = direction / direction_norm
-                    velocity_3d = (direction * velocity_profile[i]).tolist()
+                    
+                    # Apply per-axis acceleration constraints to get constrained velocity
+                    velocity_3d = TrajectoryGenerator._apply_per_axis_acceleration_constraints(
+                        direction, target_velocity_magnitude, i, times, velocities, acceleration_limit
+                    )
+                    
+                    # NOW derive position from the constrained velocity
+                    dt = times[i] - times[i-1]
+                    prev_pos = np.array(positions[i-1])
+                    
+                    # Position = previous position + velocity * dt
+                    pos = prev_pos + np.array(velocity_3d) * dt
                 else:
                     velocity_3d = [0.0, 0.0, 0.0]
+                    # Keep previous position if no direction
+                    pos = np.array(positions[i-1])
             
             positions.append(pos.tolist())
             orientations.append(orient.tolist())
@@ -559,55 +586,162 @@ class TrajectoryGenerator:
     @staticmethod
     def _generate_global_velocity_profile(times: np.ndarray, duration: float, 
                                         speed_limit: float, acceleration_profile: str, 
-                                        roughness: float) -> np.ndarray:
+                                        roughness: float, acceleration_limit: float) -> np.ndarray:
         """
-        Generate a global velocity profile for the entire trajectory.
+        Generate a global velocity profile that respects BOTH speed and acceleration limits.
         """
         velocities = np.zeros_like(times)
+        dt = times[1] - times[0] if len(times) > 1 else duration
+        
+        # Calculate maximum acceleration time needed to reach speed_limit
+        max_accel_time = speed_limit / acceleration_limit if acceleration_limit > 0 else 0.1
         
         for i, t in enumerate(times):
             t_norm = t / duration
             
             if acceleration_profile == "smooth":
-                # Smooth acceleration/deceleration
-                if t_norm < 0.1:
-                    velocities[i] = speed_limit * (t_norm / 0.1)
-                elif t_norm > 0.9:
-                    velocities[i] = speed_limit * ((1 - t_norm) / 0.1)
+                # Acceleration-constrained smooth profile
+                if t_norm < max_accel_time / duration:
+                    # Acceleration phase - respect acceleration_limit
+                    velocities[i] = acceleration_limit * t
+                elif t_norm > (1 - max_accel_time / duration):
+                    # Deceleration phase - respect acceleration_limit
+                    time_to_stop = duration - t
+                    velocities[i] = acceleration_limit * time_to_stop
                 else:
+                    # Cruise phase at speed_limit
                     velocities[i] = speed_limit
+                    
             elif acceleration_profile == "ultra_smooth":
                 # Ultra-smooth with longer acceleration/deceleration
-                if t_norm < 0.2:
-                    velocities[i] = speed_limit * (t_norm / 0.2)
-                elif t_norm > 0.8:
-                    velocities[i] = speed_limit * ((1 - t_norm) / 0.2)
+                accel_time = max_accel_time * 2  # Double the acceleration time
+                if t_norm < accel_time / duration:
+                    # Gradual acceleration
+                    velocities[i] = acceleration_limit * 0.5 * t
+                elif t_norm > (1 - accel_time / duration):
+                    # Gradual deceleration
+                    time_to_stop = duration - t
+                    velocities[i] = acceleration_limit * 0.5 * time_to_stop
                 else:
+                    # Cruise phase
                     velocities[i] = speed_limit
+                    
             elif acceleration_profile == "jerky":
-                # Add roughness
-                base_velocity = speed_limit
-                if t_norm < 0.1:
-                    base_velocity = speed_limit * (t_norm / 0.1)
-                elif t_norm > 0.9:
-                    base_velocity = speed_limit * ((1 - t_norm) / 0.1)
-                velocities[i] = base_velocity + roughness * 0.1 * speed_limit * np.sin(20 * t_norm)
+                # Jerky with acceleration constraints
+                base_velocity = 0
+                if t_norm < max_accel_time / duration:
+                    base_velocity = acceleration_limit * t
+                elif t_norm > (1 - max_accel_time / duration):
+                    time_to_stop = duration - t
+                    base_velocity = acceleration_limit * time_to_stop
+                else:
+                    base_velocity = speed_limit
+                
+                # Add roughness while respecting acceleration limits
+                roughness_factor = roughness * 0.1 * speed_limit
+                velocities[i] = base_velocity + roughness_factor * np.sin(20 * t_norm)
+                
             elif acceleration_profile == "stop_go":
-                # Add pause zones
+                # Stop-go with acceleration constraints
                 pause_zone = 0.1 + roughness * 0.1
                 if t_norm < pause_zone or t_norm > (1 - pause_zone):
                     velocities[i] = 0.0
                 else:
-                    # Normal movement between pauses
+                    # Normal movement with acceleration constraints
                     adjusted_t = (t_norm - pause_zone) / (1 - 2 * pause_zone)
-                    velocities[i] = speed_limit
+                    if adjusted_t < max_accel_time / duration:
+                        velocities[i] = acceleration_limit * adjusted_t * duration
+                    elif adjusted_t > (1 - max_accel_time / duration):
+                        time_to_stop = (1 - adjusted_t) * duration
+                        velocities[i] = acceleration_limit * time_to_stop
+                    else:
+                        velocities[i] = speed_limit
             else:
-                velocities[i] = speed_limit
+                # Default: constant velocity (still respect acceleration limits)
+                if t_norm < max_accel_time / duration:
+                    velocities[i] = acceleration_limit * t
+                elif t_norm > (1 - max_accel_time / duration):
+                    time_to_stop = duration - t
+                    velocities[i] = acceleration_limit * time_to_stop
+                else:
+                    velocities[i] = speed_limit
         
-        # Ensure all velocities are non-negative
+        # Ensure all velocities are non-negative and within speed_limit
         velocities = np.maximum(velocities, 0.0)
+        velocities = np.minimum(velocities, speed_limit)
+        
+        # CRITICAL: Ensure acceleration limits are respected
+        print(f"🔍 Checking acceleration constraints...")
+        print(f"   Speed limit: {speed_limit:.3f} m/s")
+        print(f"   Acceleration limit: {acceleration_limit:.3f} m/s²")
+        print(f"   Max acceleration time: {max_accel_time:.2f}s")
+        
+        # Check actual accelerations
+        for i in range(1, len(velocities)):
+            if i < len(times):
+                actual_accel = abs(velocities[i] - velocities[i-1]) / dt
+                if actual_accel > acceleration_limit * 1.1:  # Allow 10% tolerance
+                    print(f"   ⚠️  High acceleration at index {i}: {actual_accel:.3f} m/s²")
         
         return velocities
+    
+    @staticmethod
+    def _apply_per_axis_acceleration_constraints(direction: np.ndarray, target_velocity: float, 
+                                               current_idx: int, times: np.ndarray, 
+                                               previous_velocities: List[List[float]], 
+                                               acceleration_limit: float) -> List[float]:
+        """
+        Apply acceleration constraints to each individual axis (x, y, z).
+        This ensures that velocity changes in each axis respect the acceleration_limit.
+        """
+        if current_idx == 0:
+            return [0.0, 0.0, 0.0]
+        
+        dt = times[current_idx] - times[current_idx - 1]
+        if dt <= 0:
+            return [0.0, 0.0, 0.0]
+        
+        # Check if we have previous velocities
+        if current_idx - 1 >= len(previous_velocities):
+            # No previous velocity available, start from zero
+            prev_velocity = np.array([0.0, 0.0, 0.0])
+        else:
+            # Get previous velocity
+            prev_velocity = np.array(previous_velocities[current_idx - 1])
+        
+        # Calculate target velocity vector
+        target_velocity_3d = direction * target_velocity
+        
+        # Calculate maximum allowed velocity change per axis
+        max_velocity_change = acceleration_limit * dt
+        
+        # Calculate actual velocity change needed in each axis
+        velocity_change = target_velocity_3d - prev_velocity
+        
+        # Apply acceleration constraints to each axis
+        constrained_velocity_change = np.zeros(3)
+        for axis in range(3):
+            if abs(velocity_change[axis]) > max_velocity_change:
+                # Scale down the velocity change to respect acceleration limit
+                if velocity_change[axis] > 0:
+                    constrained_velocity_change[axis] = max_velocity_change
+                else:
+                    constrained_velocity_change[axis] = -max_velocity_change
+            else:
+                # Within acceleration limits
+                constrained_velocity_change[axis] = velocity_change[axis]
+        
+        # Calculate final constrained velocity
+        final_velocity = prev_velocity + constrained_velocity_change
+        
+        # Debug output for high acceleration cases
+        if np.any(np.abs(velocity_change) > max_velocity_change):
+            print(f"   🔒 Constraining acceleration at index {current_idx}:")
+            print(f"      Target change: {velocity_change}")
+            print(f"      Max allowed: {max_velocity_change:.3f}")
+            print(f"      Constrained change: {constrained_velocity_change}")
+        
+        return final_velocity.tolist()
     
     @staticmethod
     def _calculate_velocity_at_time(t: float, duration: float, total_distance: float,

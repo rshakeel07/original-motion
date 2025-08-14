@@ -29,7 +29,7 @@ MAX_ACCELERATION = np.array([1.0, 1.0, 1.0])  # m/s² per axis (increased for fa
 # === Trajectory Constraints ===
 # These parameters control the desired trajectory generation, separate from control limits
 TRAJECTORY_MAX_VELOCITY = 0.15      # Maximum velocity for desired trajectory (m/s)
-TRAJECTORY_MAX_ACCELERATION = 0.1   # Maximum acceleration for desired trajectory (m/s²)
+TRAJECTORY_MAX_ACCELERATION = 0.01   # Maximum acceleration for desired trajectory (m/s²)
 TRAJECTORY_SMOOTHNESS_FACTOR = 0.8  # Smoothness factor for trajectory generation (0.0 = rough, 1.0 = smooth)
 
 # === Orientation Limits ===
