@@ -23,11 +23,21 @@ COMMAND_FILTER_ALPHA = 0.3      # Smoothing factor (0.1 = very smooth, 0.9 = les
 MAX_ACCELERATION_CHANGE = 0.05   # Maximum change in command per step (m/s²)
 
 # === Safety Limits ===
-MAX_VELOCITY = np.array([0.10, 0.10, 0.10])      # m/s per axis (15 cm/s - realistic for KUKA)
-MAX_ACCELERATION = np.array([1.0, 1.0, 1.0])  # m/s² per axis (increased for faster acceleration)
+# DESIRED limits: Used by trajectory planner for smooth path generation (conservative)
+DESIRED_MAX_VELOCITY = np.array([0.05, 0.05, 0.05])      # m/s per axis (5 cm/s - very smooth)
+DESIRED_MAX_ACCELERATION = np.array([0.2, 0.2, 0.2])     # m/s² per axis (very smooth)
+
+# ACTUAL limits: Used by controller for execution (more aggressive)
+MAX_VELOCITY = np.array([0.15, 0.15, 0.15])      # m/s per axis (15 cm/s - realistic for KUKA)
+MAX_ACCELERATION = np.array([1.0, 1.0, 1.0])     # m/s² per axis (increased for faster acceleration)
 
 # === Orientation Limits ===
 # Angular velocity limits (rad/s)
+# DESIRED limits: Used by trajectory planner (conservative)
+DESIRED_MAX_ANGULAR_VELOCITY = np.array([0.2, 0.2, 0.2])      # rad/s per axis (≈11.5°/s - very smooth)
+DESIRED_MAX_ANGULAR_ACCELERATION = np.array([0.5, 0.5, 0.5])  # rad/s² per axis (very smooth)
+
+# ACTUAL limits: Used by controller (more aggressive)
 MAX_ANGULAR_VELOCITY = np.array([0.5, 0.5, 0.5])      # rad/s per axis (≈28.6°/s)
 MAX_ANGULAR_ACCELERATION = np.array([2.0, 2.0, 2.0])  # rad/s² per axis
 

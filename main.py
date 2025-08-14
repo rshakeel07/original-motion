@@ -89,9 +89,30 @@ def create_trajectory(trajectory_type: str, **kwargs) -> Trajectory:
         speed_factor = kwargs.get('speed_factor', 1.0)
         speed_limit = kwargs.get('speed_limit', 0.1)
         orientation_change_interval = kwargs.get('orientation_change_interval', 0)
+        
+        # Get dual limits if available - these should override the regular speed_limit
+        desired_speed_limit = kwargs.get('desired_speed_limit', None)
+        desired_accel_limit = kwargs.get('desired_accel_limit', None)
+        
+        # If dual limits are enabled, use desired_speed_limit for trajectory planning
+        if desired_speed_limit is not None:
+            # Use desired speed limit for trajectory planning (conservative)
+            planning_speed_limit = desired_speed_limit
+        else:
+            # Fall back to regular speed_limit
+            planning_speed_limit = speed_limit
+        
+        print(f"🔍 DEBUG: Passing to realistic_kuka_movement:")
+        print(f"   speed_limit parameter: {planning_speed_limit:.3f} m/s")
+        if desired_speed_limit is not None:
+            print(f"   desired_speed_limit parameter: {desired_speed_limit:.3f} m/s")
+        else:
+            print(f"   desired_speed_limit parameter: None")
+        
         return TrajectoryGenerator.realistic_kuka_movement(
             waypoints, acceleration_profile, num_points, return_home,
-            num_waypoints, roughness, speed_factor, speed_limit, orientation_change_interval
+            num_waypoints, roughness, speed_factor, planning_speed_limit, orientation_change_interval,
+            desired_speed_limit, desired_accel_limit
         )
     
     else:
@@ -168,12 +189,58 @@ def main():
     parser.add_argument("--max-accel-change", type=float, default=0.05,
                        help="Maximum acceleration change per step (m/s²)")
     
+    # Dual limits control
+    parser.add_argument("--use-dual-limits", action="store_true",
+                       help="Use separate desired (conservative) and actual (aggressive) limits")
+    parser.add_argument("--desired-speed-limit", type=float, default=None,
+                       help="Desired speed limit for trajectory planning (conservative)")
+    parser.add_argument("--actual-speed-limit", type=float, default=None,
+                       help="Actual speed limit for execution (aggressive)")
+    parser.add_argument("--desired-accel-limit", type=float, default=None,
+                       help="Desired acceleration limit for trajectory planning (conservative)")
+    parser.add_argument("--actual-accel-limit", type=float, default=None,
+                       help="Actual acceleration limit for execution (aggressive)")
+    
     args = parser.parse_args()
     
-    # Add speed_limit to trajectory kwargs for all trajectory types
+    # Initialize trajectory kwargs
     trajectory_kwargs = {}
-    if hasattr(args, 'speed_limit'):
-        trajectory_kwargs['speed_limit'] = args.speed_limit
+    
+    # Handle dual limits FIRST (priority over regular speed_limit)
+    if args.use_dual_limits:
+        # Use desired speed limit for trajectory planning (conservative)
+        if args.desired_speed_limit is not None:
+            trajectory_kwargs['speed_limit'] = args.desired_speed_limit
+            trajectory_kwargs['desired_speed_limit'] = args.desired_speed_limit
+        else:
+            # Use config default if no desired limit specified
+            trajectory_kwargs['speed_limit'] = config.DESIRED_MAX_VELOCITY[0]
+            trajectory_kwargs['desired_speed_limit'] = config.DESIRED_MAX_VELOCITY[0]
+        
+        # Store desired acceleration limit for trajectory planning
+        if args.desired_accel_limit is not None:
+            trajectory_kwargs['desired_accel_limit'] = args.desired_accel_limit
+        else:
+            # Use config default if no desired limit specified
+            trajectory_kwargs['desired_accel_limit'] = config.DESIRED_MAX_ACCELERATION[0]
+        
+        # Store actual speed limit for controller (will be handled in controller)
+        if args.actual_speed_limit is not None:
+            trajectory_kwargs['actual_speed_limit'] = args.actual_speed_limit
+        else:
+            # Use config default if no actual limit specified
+            trajectory_kwargs['actual_speed_limit'] = config.MAX_VELOCITY[0]
+        
+        # Store actual acceleration limit for controller (will be handled in controller)
+        if args.actual_accel_limit is not None:
+            trajectory_kwargs['actual_accel_limit'] = args.actual_accel_limit
+        else:
+            # Use config default if no actual limit specified
+            trajectory_kwargs['actual_accel_limit'] = config.MAX_ACCELERATION[0]
+    else:
+        # Fall back to regular speed_limit if dual limits not enabled
+        if hasattr(args, 'speed_limit'):
+            trajectory_kwargs['speed_limit'] = args.speed_limit
     
     # Add command smoothing parameters
     if args.smooth_commands:
@@ -183,6 +250,19 @@ def main():
     
     print("🤖 KUKA Motion Control System")
     print("=" * 40)
+    
+    # Show dual limits info if enabled
+    if args.use_dual_limits:
+        print("🎯 DUAL LIMITS MODE ENABLED:")
+        desired_speed = args.desired_speed_limit or config.DESIRED_MAX_VELOCITY[0]
+        actual_speed = args.actual_speed_limit or config.MAX_VELOCITY[0]
+        desired_accel = args.desired_accel_limit or config.DESIRED_MAX_ACCELERATION[0]
+        actual_accel = args.actual_accel_limit or config.MAX_ACCELERATION[0]
+        print(f"   📐 Planning: {desired_speed:.3f} m/s, {desired_accel:.3f} m/s² (conservative)")
+        print(f"   🚀 Execution: {actual_speed:.3f} m/s, {actual_accel:.3f} m/s² (aggressive)")
+        print(f"   📈 Speed ratio: {actual_speed/desired_speed:.1f}x")
+        print(f"   📈 Acceleration ratio: {actual_accel/desired_accel:.1f}x")
+        print()
     
     # Create KUKA interface
     if args.mock:
@@ -219,7 +299,7 @@ def main():
     else:
         default_duration = args.duration
     
-    trajectory_kwargs = {
+        trajectory_kwargs = {
         'center': args.center,
         'radius': args.radius,
         'side_length': args.side_length,
@@ -233,6 +313,11 @@ def main():
     
     # Handle realistic trajectory parameters
     if args.trajectory == "realistic":
+        print(f"🔍 DEBUG: Realistic trajectory kwargs:")
+        print(f"   trajectory_kwargs['speed_limit']: {trajectory_kwargs.get('speed_limit')}")
+        print(f"   trajectory_kwargs['desired_speed_limit']: {trajectory_kwargs.get('desired_speed_limit')}")
+        print(f"   trajectory_kwargs['desired_accel_limit']: {trajectory_kwargs.get('desired_accel_limit')}")
+        
         if args.waypoints:
             # Convert waypoints from flat list to list of [x, y, z] coordinates
             waypoints = []
@@ -247,8 +332,10 @@ def main():
                 'return_home': not args.no_return_home,
                 'roughness': args.roughness,
                 'speed_factor': args.speed_factor,
-                'speed_limit': args.speed_limit,
-                'orientation_change_interval': args.orientation_change_interval
+                'orientation_change_interval': args.orientation_change_interval,
+                # Note: speed_limit is already set by dual limits logic above
+                'desired_speed_limit': trajectory_kwargs.get('desired_speed_limit'),
+                'desired_accel_limit': trajectory_kwargs.get('desired_accel_limit')
             })
         else:
             # Generate random waypoints
@@ -260,12 +347,26 @@ def main():
                 'num_waypoints': args.num_waypoints,
                 'roughness': args.roughness,
                 'speed_factor': args.speed_factor,
-                'speed_limit': args.speed_limit,
-                'orientation_change_interval': args.orientation_change_interval
+                'orientation_change_interval': args.orientation_change_interval,
+                # Note: speed_limit is already set by dual limits logic above
+                'desired_speed_limit': trajectory_kwargs.get('desired_speed_limit'),
+                'desired_accel_limit': trajectory_kwargs.get('desired_accel_limit')
             })
     
     trajectory = create_trajectory(args.trajectory, **trajectory_kwargs)
     print(f"✅ Trajectory created: {args.trajectory}, duration: {trajectory.duration:.1f}s")
+    
+    # Show what limits were actually used
+    if 'speed_limit' in trajectory_kwargs:
+        print(f"📐 Trajectory using speed limit: {trajectory_kwargs['speed_limit']:.3f} m/s")
+    if args.use_dual_limits and 'desired_speed_limit' in trajectory_kwargs and trajectory_kwargs['desired_speed_limit'] is not None:
+        print(f"📐 Trajectory using desired speed limit: {trajectory_kwargs['desired_speed_limit']:.3f} m/s")
+    if args.use_dual_limits and 'desired_accel_limit' in trajectory_kwargs and trajectory_kwargs['desired_accel_limit'] is not None:
+        print(f"📐 Trajectory using desired acceleration limit: {trajectory_kwargs['desired_accel_limit']:.3f} m/s²")
+    if args.use_dual_limits and 'actual_speed_limit' in trajectory_kwargs and trajectory_kwargs['actual_speed_limit'] is not None:
+        print(f"🚀 Controller will use actual speed limit: {trajectory_kwargs['actual_speed_limit']:.3f} m/s")
+    if args.use_dual_limits and 'actual_accel_limit' in trajectory_kwargs and trajectory_kwargs['actual_accel_limit'] is not None:
+        print(f"🚀 Controller will use actual acceleration limit: {trajectory_kwargs['actual_accel_limit']:.3f} m/s²")
     
     # Initialize logging and plotting
     logger = None
@@ -284,13 +385,15 @@ def main():
         )
         plotter.setup_plot()
     
-    # Create control loop with smoothing parameters
+    # Create control loop with smoothing parameters and dual limits
     control_loop = ControlLoop(
         trajectory, 
         kuka_interface,
         smooth_commands=args.smooth_commands,
         filter_alpha=args.filter_alpha,
-        max_accel_change=args.max_accel_change
+        max_accel_change=args.max_accel_change,
+        actual_speed_limit=trajectory_kwargs.get('actual_speed_limit'),
+        actual_accel_limit=trajectory_kwargs.get('actual_accel_limit')
     )
     
     try:

@@ -33,9 +33,12 @@ class Trajectory:
         self.speed_limit = speed_limit
         
         # If speed limit is specified, enforce it by re-timing the trajectory
+        # Use DESIRED limits for trajectory planning (conservative)
         if speed_limit is not None:
+            # Use desired limits for planning to ensure smooth paths
+            planning_speed_limit = speed_limit or config.DESIRED_MAX_VELOCITY[0]
             self.times, self.positions, self.orientations = self._enforce_speed_limit(
-                self.times, self.positions, self.orientations, speed_limit
+                self.times, self.positions, self.orientations, planning_speed_limit
             )
         
         # Create splines for position
@@ -715,7 +718,9 @@ class TrajectoryGenerator:
                                roughness: float = 0.0,
                                speed_factor: float = 1.0,
                                speed_limit: float = 0.1,
-                               orientation_change_interval: int = 0) -> Trajectory:
+                               orientation_change_interval: int = 0,
+                               desired_speed_limit: float = None,
+                               desired_accel_limit: float = None) -> Trajectory:
         """
         Generate a realistic KUKA movement trajectory between multiple waypoints.
         Simulates different acceleration profiles and motion characteristics.
@@ -753,13 +758,34 @@ class TrajectoryGenerator:
             end = np.array(waypoints[i + 1])
             total_distance += np.linalg.norm(end - start)
         
-        # Calculate duration based on speed limit and total distance
-        # Use speed_limit as the target velocity, but ensure minimum duration
-        target_duration = total_distance / speed_limit
+        # Calculate duration based on DESIRED speed limit for smooth planning
+        # Use desired limits for trajectory generation (conservative)
+        if desired_speed_limit is not None:
+            # Use dual limits desired speed limit
+            planning_speed_limit = desired_speed_limit
+        else:
+            # Fall back to regular speed_limit or config default
+            planning_speed_limit = speed_limit or config.DESIRED_MAX_VELOCITY[0]
+        
+        print(f"🔍 DEBUG: In realistic_kuka_movement:")
+        print(f"   Received speed_limit: {speed_limit:.3f} m/s")
+        print(f"   Received desired_speed_limit: {desired_speed_limit:.3f} m/s")
+        print(f"   Using planning_speed_limit: {planning_speed_limit:.3f} m/s")
+        
+        target_duration = total_distance / planning_speed_limit
         duration = max(target_duration, 5.0)  # Minimum 5 seconds
         
         # Apply speed factor to duration
         duration = duration / speed_factor
+        
+        print(f"📐 Trajectory planning with DESIRED limits:")
+        print(f"   Planning speed limit: {planning_speed_limit:.3f} m/s")
+        if desired_accel_limit is not None:
+            print(f"   Desired acceleration limit: {desired_accel_limit:.3f} m/s²")
+        else:
+            print(f"   Desired acceleration limit: {config.DESIRED_MAX_ACCELERATION[0]:.3f} m/s²")
+        print(f"   Target duration: {target_duration:.1f}s")
+        print(f"   Final duration: {duration:.1f}s")
         
         times = []
         positions = []
@@ -904,7 +930,17 @@ class TrajectoryGenerator:
             raise ValueError(f"Unknown acceleration profile: {acceleration_profile}")
         
         # Create trajectory with speed limit enforcement
-        return Trajectory(times, positions, orientations, speed_limit=speed_limit)
+        # Use desired_speed_limit for planning if available, otherwise fall back to speed_limit
+        if desired_speed_limit is not None:
+            # Use dual limits desired speed limit for trajectory planning (conservative)
+            planning_speed_limit = desired_speed_limit
+        else:
+            # Fall back to regular speed_limit
+            planning_speed_limit = speed_limit
+        
+        print(f"🎯 Creating Trajectory with planning speed limit: {planning_speed_limit:.3f} m/s")
+        
+        return Trajectory(times, positions, orientations, speed_limit=planning_speed_limit)
     
     @staticmethod
     def _generate_random_waypoints(num_waypoints: int) -> List[List[float]]:

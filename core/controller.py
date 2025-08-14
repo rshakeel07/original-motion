@@ -13,18 +13,41 @@ from core.trajectory import Trajectory
 class SafetyLimiter:
     """Safety layer for velocity and acceleration limiting."""
     
-    def __init__(self):
+    def __init__(self, actual_speed_limit=None, actual_accel_limit=None):
         self.last_velocity = np.zeros(3)
         self.last_time = time.time()
+        self.actual_speed_limit = actual_speed_limit
+        self.actual_accel_limit = actual_accel_limit
     
     def limit_velocity(self, velocity: np.ndarray) -> np.ndarray:
-        """Apply velocity limits."""
-        return np.clip(velocity, -config.MAX_VELOCITY, config.MAX_VELOCITY)
+        """Apply ACTUAL velocity limits for execution (more aggressive than planning)."""
+        if self.actual_speed_limit is not None:
+            # Use dual limits actual speed limit - convert scalar to 3D array
+            actual_limit = np.array([self.actual_speed_limit] * 3)
+            limited_velocity = np.clip(velocity, -actual_limit, actual_limit)
+            
+            # Debug: Check if velocity was limited
+            if np.any(np.abs(velocity) > actual_limit):
+                max_velocity = np.max(np.abs(velocity))
+                print(f"🚦 Velocity limited: {max_velocity:.3f} m/s → {np.max(np.abs(limited_velocity)):.3f} m/s")
+            
+            return limited_velocity
+        else:
+            # Fall back to config default
+            return np.clip(velocity, -config.MAX_VELOCITY, config.MAX_VELOCITY)
     
     def limit_acceleration(self, velocity: np.ndarray, dt: float) -> np.ndarray:
-        """Apply acceleration limits."""
+        """Apply ACTUAL acceleration limits for execution (more aggressive than planning)."""
         acceleration = (velocity - self.last_velocity) / dt
-        acceleration = np.clip(acceleration, -config.MAX_ACCELERATION, config.MAX_ACCELERATION)
+        
+        if self.actual_accel_limit is not None:
+            # Use dual limits actual acceleration limit - convert scalar to 3D array
+            actual_limit = np.array([self.actual_accel_limit] * 3)
+            acceleration = np.clip(acceleration, -actual_limit, actual_limit)
+        else:
+            # Fall back to config default
+            acceleration = np.clip(acceleration, -config.MAX_ACCELERATION, config.MAX_ACCELERATION)
+        
         velocity_limited = self.last_velocity + acceleration * dt
         self.last_velocity = velocity_limited
         return velocity_limited
@@ -86,8 +109,9 @@ class Controller:
     Computes xdot commands based on position error and safety limits.
     """
     
-    def __init__(self, smooth_commands=False, filter_alpha=None, max_accel_change=None):
-        self.safety_limiter = SafetyLimiter()
+    def __init__(self, smooth_commands=False, filter_alpha=None, max_accel_change=None, 
+                 actual_speed_limit=None, actual_accel_limit=None):
+        self.safety_limiter = SafetyLimiter(actual_speed_limit, actual_accel_limit)
         self.last_error = np.zeros(3)
         self.last_time = time.time()
         
@@ -96,6 +120,16 @@ class Controller:
         self.command_filter_alpha = filter_alpha or config.COMMAND_FILTER_ALPHA
         self.max_acceleration_change = max_accel_change or config.MAX_ACCELERATION_CHANGE
         self.smooth_commands = smooth_commands
+        
+        # Store actual limits for dual limits system
+        self.actual_speed_limit = actual_speed_limit
+        self.actual_accel_limit = actual_accel_limit
+        
+        # Debug output for dual limits
+        if actual_speed_limit is not None:
+            print(f"🎯 Controller using ACTUAL speed limit: {actual_speed_limit:.3f} m/s")
+        if actual_accel_limit is not None:
+            print(f"🎯 Controller using ACTUAL acceleration limit: {actual_accel_limit:.3f} m/s²")
     
     def compute_command(self, desired_state: Dict[str, Any], 
                        actual_position: np.ndarray, 
@@ -142,7 +176,8 @@ class Controller:
         if 'velocity' in desired_state:
             xdot_cmd += desired_state['velocity']
         
-        # Apply safety limits
+        # Apply ACTUAL safety limits for execution (more aggressive than planning)
+        # This allows the controller to execute the smooth trajectory more aggressively
         xdot_cmd = self.safety_limiter.limit_velocity(xdot_cmd)
         xdot_cmd = self.safety_limiter.limit_acceleration(xdot_cmd, dt)
         
@@ -219,10 +254,12 @@ class ControlLoop:
     """
     
     def __init__(self, trajectory: Trajectory, kuka_interface, smooth_commands=False, 
-                 filter_alpha=None, max_accel_change=None):
+                 filter_alpha=None, max_accel_change=None, actual_speed_limit=None, 
+                 actual_accel_limit=None):
         self.trajectory = trajectory
         self.kuka_interface = kuka_interface
-        self.controller = Controller(smooth_commands, filter_alpha, max_accel_change)
+        self.controller = Controller(smooth_commands, filter_alpha, max_accel_change, 
+                                   actual_speed_limit, actual_accel_limit)
         self.start_time = None
         self.is_running = False
         
