@@ -218,10 +218,13 @@ class RealTimePlotter:
             self.ax.set_ylim(config.POSITION_LIMITS['y_min'], config.POSITION_LIMITS['y_max'])
             self.ax.set_zlim(config.POSITION_LIMITS['z_min'], config.POSITION_LIMITS['z_max'])
             
+            # Optimize view for focused workspace (better zoom and angle)
+            self.ax.view_init(elev=20, azim=45)  # Better viewing angle for focused workspace
+            
             self.ax.set_xlabel('X (m)')
             self.ax.set_ylabel('Y (m)')
             self.ax.set_zlabel('Z (m)')
-            self.ax.set_title('KUKA Trajectory Execution - Position View')
+            self.ax.set_title('KUKA Trajectory Execution - Focused Workspace View')
             
             # Setup velocity subplot only if enabled
             if self.show_velocity and self.vel_ax is not None:

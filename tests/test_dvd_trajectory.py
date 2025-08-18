@@ -83,8 +83,11 @@ def test_dvd_trajectory():
     ax.set_zlabel('Z (m)')
     ax.set_title('DVD Bounce Trajectory - Random Direction Bouncing')
 
-    # Set equal aspect ratio
+    # Set equal aspect ratio for focused workspace
     ax.set_box_aspect([1, 1, 1])
+    
+    # Optimize view for focused workspace
+    ax.view_init(elev=20, azim=45)  # Better viewing angle for focused workspace
 
     # Add legend
     ax.legend(loc='upper right')

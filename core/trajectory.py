@@ -243,7 +243,7 @@ class TrajectoryGenerator:
         print(f"🔍 DEBUG: In realistic_kuka_movement:")
         print(f"   Received speed_limit: {speed_limit:.3f} m/s")
         if desired_speed_limit is not None:
-        print(f"   Received desired_speed_limit: {desired_speed_limit:.3f} m/s")
+            print(f"   Received desired_speed_limit: {desired_speed_limit:.3f} m/s")
         else:
             print(f"   Received desired_speed_limit: None")
         print(f"   Using planning_speed_limit: {planning_speed_limit:.3f} m/s")
@@ -268,9 +268,9 @@ class TrajectoryGenerator:
         orientations = []
         
         # Generate trajectory with simple linear interpolation
-            times = np.linspace(0, duration, num_points)
-            
-            for t in times:
+        times = np.linspace(0, duration, num_points)
+        
+        for t in times:
                 # Parameterize through waypoints
                 segment_progress = t / duration
                 segment_idx = int(segment_progress * (len(waypoints) - 1))

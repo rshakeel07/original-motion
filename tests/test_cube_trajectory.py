@@ -91,10 +91,13 @@ def test_cube_trajectory():
     ax.set_xlabel('X (m)')
     ax.set_ylabel('Y (m)')
     ax.set_zlabel('Z (m)')
-    ax.set_title('Cube Corner Trajectory - All 8 Corners of Safe Workspace')
+    ax.set_title('Cube Corner Trajectory - Focused Workspace (200mm³)')
 
-    # Set equal aspect ratio
+    # Set equal aspect ratio for focused workspace
     ax.set_box_aspect([1, 1, 1])
+    
+    # Optimize view for focused workspace
+    ax.view_init(elev=20, azim=45)  # Better viewing angle for focused workspace
 
     # Add legend
     ax.legend(loc='upper right')
