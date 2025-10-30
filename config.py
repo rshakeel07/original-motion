@@ -55,6 +55,9 @@ ORIENTATION_LIMITS = {
 # Y range: -0.1 to 0.1 (200mm range) 
 # Z range: 0.33 to 0.53 (200mm range)
 POSITION_LIMITS = {
+    # 'x_min': 0.45, 'x_max': 0.5,      # X bounds: 300mm to 500mm
+    # 'y_min': -0.05, 'y_max': 0.05,     # Y bounds: -100mm to 100mm
+    # 'z_min': 0.1, 'z_max': 0.25     # Z bounds: 330mm to 530mm
     'x_min': 0.3, 'x_max': 0.48,      # X bounds: 300mm to 500mm
     'y_min': -0.09, 'y_max': 0.09,     # Y bounds: -100mm to 100mm
     'z_min': 0.33, 'z_max': 0.51     # Z bounds: 330mm to 530mm
@@ -62,7 +65,7 @@ POSITION_LIMITS = {
 
 # === Home Position ===
 # Centered in the new focused workspace
-HOME_POSITION = [0.4, 0.0, 0.43]  # [x, y, z] in meters - center of new bounds
+HOME_POSITION = [0.45, 0.0, 0.43]  # [x, y, z] in meters - center of new bounds
 
 # === Safety Padding ===
 SAFETY_PADDING = 0.02  # 2cm padding from workspace boundaries

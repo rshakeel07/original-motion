@@ -1,0 +1,1 @@
+python main.py --num-waypoints 100 --orientation-change-interval 5 --speed-limit 0.08 
