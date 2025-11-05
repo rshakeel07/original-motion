@@ -23,8 +23,13 @@ COMMAND_FILTER_ALPHA = 0.3      # Smoothing factor (0.1 = very smooth, 0.9 = les
 MAX_ACCELERATION_CHANGE = 0.05   # Maximum change in command per step (m/s²)
 
 # === Safety Limits ===
-MAX_VELOCITY = np.array([0.10, 0.10, 0.10])      # m/s per axis (15 cm/s - realistic for KUKA)
-MAX_ACCELERATION = np.array([1.0, 1.0, 1.0])  # m/s² per axis (increased for faster acceleration)
+# DESIRED limits: Used by trajectory planner for smooth path generation (conservative)
+DESIRED_MAX_VELOCITY = np.array([0.05, 0.05, 0.05])      # m/s per axis (5 cm/s - very smooth)
+DESIRED_MAX_ACCELERATION = np.array([0.2, 0.2, 0.2])     # m/s² per axis (very smooth)
+
+# ACTUAL limits: Used by controller for execution (more aggressive)
+MAX_VELOCITY = np.array([0.2, 0.2, 0.2])      # m/s per axis (15 cm/s - realistic for KUKA)
+MAX_ACCELERATION = np.array([1.0, 1.0, 1.0])     # m/s² per axis (increased for faster acceleration)
 
 # === Trajectory Constraints ===
 # These parameters control the desired trajectory generation, separate from control limits
@@ -34,6 +39,11 @@ TRAJECTORY_SMOOTHNESS_FACTOR = 0.8  # Smoothness factor for trajectory generatio
 
 # === Orientation Limits ===
 # Angular velocity limits (rad/s)
+# DESIRED limits: Used by trajectory planner (conservative)
+DESIRED_MAX_ANGULAR_VELOCITY = np.array([0.2, 0.2, 0.2])      # rad/s per axis (≈11.5°/s - very smooth)
+DESIRED_MAX_ANGULAR_ACCELERATION = np.array([0.5, 0.5, 0.5])  # rad/s² per axis (very smooth)
+
+# ACTUAL limits: Used by controller (more aggressive)
 MAX_ANGULAR_VELOCITY = np.array([0.5, 0.5, 0.5])      # rad/s per axis (≈28.6°/s)
 MAX_ANGULAR_ACCELERATION = np.array([2.0, 2.0, 2.0])  # rad/s² per axis
 
@@ -46,19 +56,22 @@ ORIENTATION_LIMITS = {
 }
 
 # === Position Bounds (xyz) ===
-# Robot movement capabilities:
-# Corner 1: [0.26926939, 0.24323071, 0.50762086]
-# Corner 2: [0.42740668, -0.23930933, 0.36999853]
-# Safety margin: 0.02m inward from each boundary
+# New movement limits for focused workspace
+# X range: 0.3 to 0.5 (200mm range)
+# Y range: -0.1 to 0.1 (200mm range) 
+# Z range: 0.33 to 0.53 (200mm range)
 POSITION_LIMITS = {
-    'x_min': 0.26926939 + 0.02, 'x_max': 0.42740668 - 0.02,  # X bounds with safety margin
-    'y_min': -0.23930933 + 0.02, 'y_max': 0.24323071 - 0.02,  # Y bounds with safety margin
-    'z_min': 0.36999853 + 0.02, 'z_max': 0.50762086 - 0.02    # Z bounds with safety margin
+    # 'x_min': 0.45, 'x_max': 0.5,      # X bounds: 300mm to 500mm
+    # 'y_min': -0.05, 'y_max': 0.05,     # Y bounds: -100mm to 100mm
+    # 'z_min': 0.1, 'z_max': 0.25     # Z bounds: 330mm to 530mm
+    'x_min': 0.3, 'x_max': 0.48,      # X bounds: 300mm to 500mm
+    'y_min': -0.09, 'y_max': 0.09,     # Y bounds: -100mm to 100mm
+    'z_min': 0.33, 'z_max': 0.51     # Z bounds: 330mm to 530mm
 }
 
 # === Home Position ===
-# Centered in the new safe workspace
-HOME_POSITION = [0.348338035, 0.00196069, 0.438809695]  # [x, y, z] in meters
+# Centered in the new focused workspace
+HOME_POSITION = [0.45, 0.0, 0.43]  # [x, y, z] in meters - center of new bounds
 
 # === Safety Padding ===
 SAFETY_PADDING = 0.02  # 2cm padding from workspace boundaries
